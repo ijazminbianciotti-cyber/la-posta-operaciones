@@ -6,9 +6,28 @@ function setMenu(open) {
   menuToggle.setAttribute('aria-expanded',String(open));
 }
 menuToggle.onclick=()=>setMenu(menuToggle.getAttribute('aria-expanded')!=='true');
-const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza',mantenimiento:'Mantenimiento'};
+const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza',mantenimiento:'Mantenimiento',cocina:'Cocina'};
 let user, tasks=[], workers=[], today='', page='mine', filter={}, rooms=[];
 let taskFilter='all';
+let staffProfiles=[], kitchenOrders=[], knownOrders=null;
+const kitchenButton=$('kitchen-counter');
+const hasKitchen=()=>canManage()||user?.role==='cocina';
+const kitchenStates=['Nuevo','En preparación','Listo'];
+async function refreshKitchen() {
+  const orders=await api('kitchen');
+  const newOrders=orders.filter(o=>o.status==='Nuevo');
+  if (knownOrders) {
+    const arrived=newOrders.filter(o=>!knownOrders.has(o.id));
+    if (arrived.length) notify(arrived.length===1?'Nuevo pedido de '+arrived[0].destination+'.':arrived.length+' pedidos nuevos en Cocina.');
+  }
+  knownOrders=new Set(orders.map(o=>o.id));
+  kitchenOrders=orders;
+  kitchenButton.textContent=newOrders.length?'Cocina ('+newOrders.length+')':'Cocina';
+}
+kitchenButton.onclick=()=>{
+  page='kitchen';setMenu(false);render();
+  if (!$('modal').open) window.scrollTo({top:0});
+};
 const canManage = () => ['admin','recepcion'].includes(user?.role);
 const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
 const title = t => roomName(t.room)+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
@@ -58,16 +77,22 @@ bell.onclick=async ()=>{
   } catch(error) {notify(error.message);}
 };
 async function refresh() {
-  const [{tasks:items,today:date}]=await Promise.all([api('tasks'),refreshAlerts()]);
-  tasks=items; today=date;
+  if (user.role==='cocina') {
+    await refreshKitchen();
+  } else {
+    const [{tasks:items,today:date}]=await Promise.all([api('tasks'),refreshAlerts(),...(hasKitchen()?[refreshKitchen()]:[])]);
+    tasks=items; today=date;
+  }
   render();
 }
 async function enter(account) {
-  user=account;page='mine';filter={};
+  user=account;
+  page=user.role==='cocina'||(hasKitchen()&&location.hash==='#cocina')?'kitchen':'mine';
+  filter={};
   rooms=await api('rooms');
-  if (canManage()) workers=await api('users');
+  if (canManage()) [workers,staffProfiles]=await Promise.all([api('users'),api('staff-profiles')]);
   if (user.role==='admin') invitations=await api('invites');
-  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=false;$('invite').hidden=true;
+  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=user.role==='cocina';kitchenButton.hidden=!hasKitchen();$('invite').hidden=true;
   await refresh();
 }
 $('sign-in').onsubmit=async event=>{
@@ -86,11 +111,18 @@ const photoFor = room => {
 };
 function personOptions(kind, selected='') {
   const role=kind==='limpieza'?'limpieza':'mantenimiento';
-  return '<option value="">Sin asignar</option>'+workers.filter(w=>w.role===role&&w.active).map(w=>`<option value="${esc(w.id)}" ${w.id===selected?'selected':''}>${esc(w.name)}</option>`).join('');
+  const option=(person,label)=>`<option value="${esc(person.id)}" ${person.id===selected?'selected':''}>${esc(label)}</option>`;
+  const accounts=workers.filter(w=>w.role===role&&w.active).map(w=>option(w,w.name));
+  const profiles=staffProfiles.filter(w=>w.role===role&&w.active).map(w=>option(w,w.name+' (sin cuenta)'));
+  const inactive=[...workers,...staffProfiles].find(w=>w.id===selected&&!w.active);
+  return '<option value="">Sin asignar</option>'+
+    (accounts.length?'<optgroup label="Con cuenta">'+accounts.join('')+'</optgroup>':'')+
+    (profiles.length?'<optgroup label="Perfiles por nombre">'+profiles.join('')+'</optgroup>':'')+
+    (inactive?option(inactive,inactive.name+' (inactivo)'):'');
 }
 function render() {
   const nav=$('nav');
-  const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
+  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
     const b=action(label,()=>{
       setMenu(false);
@@ -116,6 +148,10 @@ function render() {
   $('task-progress').hidden=true;
   list.dataset.view=page;
   list.replaceChildren();actions.replaceChildren();
+  if (page==='kitchen') {
+    renderKitchen(actions,list);
+    return;
+  }
   if (page==='rooms') {
     for (let number=1;number<=20;number++) {
       const current=rooms.find(r=>r.number===number);
@@ -128,6 +164,29 @@ function render() {
           await api('rooms/'+number,'PUT',{beds:data.beds.split(','),photo:await photoData(data.photo)});
           rooms=await api('rooms');
         });
+      }));
+      list.append(card);
+    }
+    return;
+  }
+  if (page==='profiles') {
+    $('summary').hidden=false;
+    $('summary').textContent='Perfiles por nombre para asignar trabajos de limpieza y mantenimiento.';
+    actions.append(action('Agregar perfil',()=>{
+      modal('Agregar perfil','<form><label>Nombre<input name="name" maxlength="100" required></label><label>Área<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option></select></label><button class="primary">Guardar perfil</button></form>');
+      bindForm(async data=>{await api('staff-profiles','POST',data);staffProfiles=await api('staff-profiles');});
+    },true));
+    if (!staffProfiles.length) list.innerHTML='<section class="empty-state"><h2>Todavía no hay perfiles</h2><p>Agregá un nombre para empezar a asignarle trabajos desde el tablero.</p></section>';
+    for (const person of staffProfiles) {
+      const card=document.createElement('article');
+      card.className='card account-card';
+      card.innerHTML=`<h2>${esc(person.name)}</h2><p>${esc(roles[person.role])} · ${person.active?'Activo':'Inactivo'}</p>`;
+      card.append(action(person.active?'Desactivar':'Reactivar',async ()=>{
+        if (person.active&&!confirm('¿Desactivar el perfil de '+person.name+'?')) return;
+        try {
+          await api('staff-profiles/'+person.id,'PATCH',{active:!person.active});
+          staffProfiles=await api('staff-profiles');render();
+        } catch(error){notify(error.message);}
       }));
       list.append(card);
     }
@@ -193,6 +252,7 @@ function render() {
     }
   } else {
     const controls=document.createElement('form');
+    controls.className='task-filters';
     controls.innerHTML=`<label>Habitación, sector o responsable<input name="query" type="search" value="${esc(filter.query)}"></label><label>Fecha<input name="date" type="date" value="${esc(filter.date)}"></label><label>Área<select name="kind"><option value="">Todas</option><option value="limpieza">Limpieza</option><option value="reparacion">Mantenimiento</option></select></label><button>Filtrar</button>`;
     controls.elements.kind.value=filter.kind||'';
     controls.onsubmit=event=>{event.preventDefault();filter=Object.fromEntries(new FormData(controls));render();};
@@ -221,11 +281,56 @@ function render() {
     }
   } else list.append(...items.map(cardFor));
 }
+function renderKitchen(actions,list) {
+  $('summary').hidden=false;
+  $('summary').textContent='Pedidos con hora de entrada y estado de preparación.';
+  actions.append(action('Nuevo pedido',kitchenForm,true));
+  const formatter=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit'});
+  for (const status of kitchenStates) {
+    const group=document.createElement('section');
+    group.className='group kitchen-column';
+    group.dataset.state=status;
+    const orders=kitchenOrders.filter(order=>order.status===status);
+    group.innerHTML='<h2>'+esc(status)+' <span>'+orders.length+'</span></h2>';
+    if (!orders.length) group.innerHTML+='<p class="kitchen-empty">Sin pedidos</p>';
+    for (const order of orders) {
+      const card=document.createElement('article');card.className='card kitchen-card';
+      card.innerHTML=`<p class="tag" data-state="${status==='Listo'?'Hecho':status==='Nuevo'?'Pendiente':'En curso'}">Pedido a las ${esc(formatter.format(new Date(order.created_at)))}</p>
+        <h3>${esc(order.destination)}</h3>
+        <ul>${order.items.map(item=>'<li>'+esc(item)+'</li>').join('')}</ul>
+        ${order.notes?'<p class="kitchen-notes">'+esc(order.notes)+'</p>':''}
+        <small>${esc(formatTime(order.created_at))} · ${esc(order.author)}</small>
+        ${order.updated_at?'<small>Actualizado '+esc(formatTime(order.updated_at))+' · '+esc(order.updated_by)+'</small>':''}`;
+      if (status!=='Listo') {
+        const next=status==='Nuevo'?'En preparación':'Listo';
+        card.append(action(status==='Nuevo'?'Empezar a preparar':'Marcar listo',async event=>{
+          event.currentTarget.disabled=true;
+          try {await api('kitchen/'+order.id,'PATCH',{status:next});await refresh();notify('Pedido actualizado.');}
+          catch(error){notify(error.message);await refresh().catch(()=>{});}
+        },true));
+      }
+      group.append(card);
+    }
+    list.append(group);
+  }
+}
+function kitchenForm() {
+  const id=crypto.randomUUID();
+  modal('Nuevo pedido','<form><label>Mesa, habitación o mostrador<input name="destination" placeholder="Ej. Mesa 4" maxlength="80" required></label><label>Platos y cantidades, uno por renglón<textarea name="items" placeholder="2 milanesas con papas" maxlength="4900" rows="4" required></textarea></label><label>Notas para Cocina<textarea name="notes" placeholder="Ej. Una sin sal" maxlength="500"></textarea></label><button class="primary">Cargar pedido</button></form>');
+  bindForm(data=>api('kitchen','POST',{id,destination:data.destination,items:data.items.split(/\r?\n/),notes:data.notes}));
+}
 function cardFor(t) {
   const card=document.createElement('article');
-  card.className='card';
+  card.className='card task-card';
   const [done,total]=t.progress;
-  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy" decoding="async"><p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  const proof=t.after||t.before;
+  const roomPhoto=rooms.find(r=>String(r.number)===t.room)?.photo;
+  const photo=proof?'/api/photos/'+proof
+    :t.kind==='limpieza'&&roomPhoto?'/api/photos/'+roomPhoto
+    :t.kind==='limpieza'?'/fotos/habitacion.webp'
+    :t.room==='Bar Barroco'?'/fotos/Restaurante.webp':'';
+  const image=photo?`<img src="${esc(photo)}" alt="${proof?'Evidencia de la tarea':roomPhoto&&t.kind==='limpieza'?'Foto de la habitación':t.kind==='limpieza'?'Cama de referencia':'Bar Barroco'}" loading="lazy" decoding="async">`:'';
+  card.innerHTML=`${image}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
   card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),true));
   return card;
 }
@@ -348,7 +453,7 @@ function showTask(t) {
   }
 }
 function inviteForm(person) {
-  modal('Invitar al equipo','<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Rol<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option><option value="recepcion">Recepción</option><option value="admin">Administración</option></select></label><button class="primary">Generar invitación</button></form>');
+  modal('Invitar al equipo','<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Rol<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option><option value="recepcion">Recepción</option><option value="cocina">Cocina</option><option value="admin">Administración</option></select></label><button class="primary">Generar invitación</button></form>');
   const form=$('form-area').querySelector('form');
   if (person) {
     form.elements.name.value=person.name;
@@ -402,8 +507,13 @@ if (inviteToken) {
   try { await enter(await api('me')); } catch { $('login').hidden=false; }
 }
 setInterval(async ()=>{
-  if (!user || document.hidden || $('modal').open || $('actions').contains(document.activeElement)) return;
+  if (!user || document.hidden) return;
+  if ($('modal').open || $('actions').contains(document.activeElement)) {
+    if (hasKitchen()) await refreshKitchen().catch(()=>{});
+    return;
+  }
   try {
+    if (canManage()&&(page==='profiles'||page==='board')) staffProfiles=await api('staff-profiles');
     if (page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
     await refresh();
   } catch {}

@@ -13,6 +13,13 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, expires INTEGER);
   CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, uid TEXT, task TEXT, message TEXT, at TEXT, seen INTEGER DEFAULT 0);
   CREATE INDEX IF NOT EXISTS alerts_by_user ON alerts(uid,id);
+  CREATE TABLE IF NOT EXISTS staff_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS kitchen_orders (
+    id TEXT PRIMARY KEY, destination TEXT NOT NULL, items TEXT NOT NULL, notes TEXT NOT NULL,
+    created_at TEXT NOT NULL, author TEXT NOT NULL, author_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Nuevo', updated_at TEXT, updated_by TEXT
+  );
+  CREATE INDEX IF NOT EXISTS kitchen_orders_date ON kitchen_orders(created_at);
   CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, password TEXT, active INTEGER DEFAULT 1);
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT, expires INTEGER);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -21,7 +28,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS reception (id INTEGER PRIMARY KEY, version INTEGER, body TEXT);
   INSERT OR IGNORE INTO reception VALUES (1,0,'{"version":1,"stays":[],"sales":[],"moves":[],"closures":[],"capacities":{}}');
 `);
-const roles = ['admin','recepcion','limpieza','mantenimiento'];
+const roles = ['admin','recepcion','limpieza','mantenimiento','cocina'];
 const allowedImages = ['image/jpeg','image/png','image/webp'];
 const exec = (sql, ...args) => db.prepare(sql).run(...args);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -61,7 +68,7 @@ const loadTask = id => { const row=one('SELECT body FROM tasks WHERE id=?',id); 
 const canSee = (u,t) => Boolean(t && (manager(u) || t.assignee===u.id || t.creator===u.id || t.mentioned?.includes(u.id)));
 const digest = token => createHash('sha256').update(token).digest('hex');
 function alert(uid,task,message) {
-  if (uid) exec('INSERT INTO alerts(uid,task,message,at) VALUES(?,?,?,?)',uid,task.id,message,new Date().toISOString());
+  if (uid && !uid.startsWith('perfil:')) exec('INSERT INTO alerts(uid,task,message,at) VALUES(?,?,?,?)',uid,task.id,message,new Date().toISOString());
 }
 function taskName(t) {
   const place=/^\d+$/.test(t.room)?'Habitación '+t.room:t.room;
@@ -80,7 +87,10 @@ function photo(data, task) {
 }
 function assignee(id, kind) {
   if (!id) return '';
-  const worker=one('SELECT role FROM users WHERE id=? AND active=1',id);
+  if (typeof id!=='string') fail('Responsable inválido.');
+  const worker=id.startsWith('perfil:')
+    ? one('SELECT role FROM staff_profiles WHERE id=? AND active=1',id)
+    : one('SELECT role FROM users WHERE id=? AND active=1',id);
   if (!worker || worker.role !== (kind==='limpieza'?'limpieza':'mantenimiento')) fail('Elegí un trabajador activo del área.');
   return id;
 }
@@ -139,6 +149,31 @@ const app = createServer(async (req,res) => {
     }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/kitchen' && ['GET','POST'].includes(method)) {
+      if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
+      if (method==='GET') {
+        const rows=all("SELECT * FROM kitchen_orders WHERE status!='Listo' ORDER BY created_at")
+          .concat(all("SELECT * FROM kitchen_orders WHERE status='Listo' ORDER BY updated_at DESC LIMIT 30"));
+        return json(rows.map(row=>({...row,items:JSON.parse(row.items)})));
+      }
+      const data=await read(req);
+      const id=clean(data.id,36), destination=clean(data.destination,80);
+      const items=Array.isArray(data.items)?data.items.map(item=>clean(item,160)).filter(Boolean):[];
+      if (!/^[a-f0-9-]{36}$/.test(id)||!destination||!items.length||items.length>30) fail('Indicá la mesa o habitación y entre 1 y 30 platos.');
+      const result=exec('INSERT OR IGNORE INTO kitchen_orders(id,destination,items,notes,created_at,author,author_id) VALUES(?,?,?,?,?,?,?)',
+        id,destination,JSON.stringify(items),clean(data.notes,500),new Date().toISOString(),user.name,user.id);
+      if (!result.changes && one('SELECT author_id FROM kitchen_orders WHERE id=?',id)?.author_id!==user.id) fail('Pedido inválido.',409);
+      return json({id},result.changes?201:200);
+    }
+    if (path.startsWith('/api/kitchen/') && method==='PATCH') {
+      if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
+      const id=path.split('/').at(-1), {status}=await read(req);
+      const previous={'En preparación':'Nuevo','Listo':'En preparación'}[status];
+      if (!previous) fail('Estado inválido.');
+      if (!exec('UPDATE kitchen_orders SET status=?,updated_at=?,updated_by=? WHERE id=? AND status=?',status,new Date().toISOString(),user.name,id,previous).changes) fail('El pedido cambió de estado. Actualizá la pantalla.',409);
+      return json({});
+    }
+
     if (path==='/api/invites' && method==='GET') {
       if (user.role!=='admin') fail('Sin permiso.',403);
       return json(all('SELECT email,name,role,expires FROM invites WHERE expires>? ORDER BY name',Date.now()));
@@ -182,6 +217,23 @@ const app = createServer(async (req,res) => {
       });
       return json({});
     }
+    if (path==='/api/staff-profiles' && ['GET','POST'].includes(method)) {
+      if (!manager(user)) fail('Sin permiso.',403);
+      if (method==='GET') return json(all('SELECT id,name,role,active FROM staff_profiles ORDER BY name'));
+      const data=await read(req), name=clean(data.name,100);
+      if (!name || !['limpieza','mantenimiento'].includes(data.role)) fail('Ingresá el nombre y el área.');
+      if (one('SELECT id FROM staff_profiles WHERE name=? COLLATE NOCASE AND role=? AND active=1',name,data.role)) fail('Ya existe un perfil activo con ese nombre y área.',409);
+      const id='perfil:'+randomUUID();
+      exec('INSERT INTO staff_profiles(id,name,role) VALUES(?,?,?)',id,name,data.role);
+      return json({id,name,role:data.role,active:1},201);
+    }
+    if (path.startsWith('/api/staff-profiles/')&&method==='PATCH') {
+      if (!manager(user)) fail('Sin permiso.',403);
+      const id=path.split('/').at(-1), data=await read(req);
+      if (typeof data.active!=='boolean') fail('Estado inválido.');
+      if (!exec('UPDATE staff_profiles SET active=? WHERE id=?',Number(data.active),id).changes) fail('Perfil no encontrado.',404);
+      return json({});
+    }
     if (path==='/api/rooms'&&method==='GET') {
       return json(all('SELECT number,beds,photo FROM rooms').map(r=>({...r,beds:JSON.parse(r.beds)})));
     }
@@ -202,7 +254,7 @@ const app = createServer(async (req,res) => {
     if (path==='/api/tasks'&&method==='GET') {
       const tasks=all('SELECT body FROM tasks').map(r=>JSON.parse(r.body));
       const visible=tasks.filter(t=>canSee(user,t));
-      const names=new Map(all('SELECT id,name FROM users').map(a=>[a.id,a.name]));
+      const names=new Map(all('SELECT id,name FROM users UNION ALL SELECT id,name FROM staff_profiles').map(a=>[a.id,a.name]));
       return json({today:day(),tasks:visible.map(t=>{
         const beds=tasks.filter(b=>t.kind==='limpieza'&&b.kind==='limpieza'&&b.room===t.room&&b.date===t.date&&b.shift===t.shift);
         return {...t,assigneeName:names.get(t.assignee)||'',progress:[beds.filter(b=>b.status==='Hecho').length,beds.length]};
@@ -250,7 +302,7 @@ const app = createServer(async (req,res) => {
           const previous=t.assignee;
           t.assignee=assignee(data.assignee,t.kind);
           if (t.assignee!==previous) alert(t.assignee,t,'Te asignaron '+taskName(t));
-          record(t,user,'Cambió la asignación',one('SELECT name FROM users WHERE id=?',t.assignee)?.name||'Sin asignar');
+          record(t,user,'Cambió la asignación',(t.assignee.startsWith('perfil:')?one('SELECT name FROM staff_profiles WHERE id=?',t.assignee):one('SELECT name FROM users WHERE id=?',t.assignee))?.name||'Sin asignar');
         } else if (data.action==='comment' && (manager(user)||t.assignee===user.id||t.creator===user.id)) {
           const note=clean(data.note);
           if (!note) fail('Escribí un comentario.');

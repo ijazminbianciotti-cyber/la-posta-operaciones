@@ -499,3 +499,70 @@ body.operations-shell, body.reception-shell {
   .calendar-slot:hover { box-shadow: inset 0 0 0 2px #7a72c9; }
   .day-detail { animation: posta-dialog-in 180ms ease-out both; }
 }
+
+/* Acciones y fotos compactas */
+#actions { align-items: flex-end; }
+#actions > button { flex: 0 0 auto; align-self: flex-end; min-height: 44px; }
+#actions .task-filters {
+  display: grid;
+  flex: 1 1 100%;
+  grid-template-columns: minmax(180px, 2fr) minmax(125px, 1fr) minmax(125px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.task-filters :is(input,select,button) { min-height: 44px; }
+#list[data-view="history"] { grid-template-columns: repeat(auto-fill,minmax(min(100%,295px),1fr)); }
+.operations-shell .task-card img {
+  display: block;
+  width: min(100%, 240px);
+  height: 102px;
+  object-position: center;
+}
+.operations-shell .task-card > button { width: auto; min-height: 44px; }
+.restaurant-heading img {
+  display: block;
+  width: min(100%, 260px);
+  height: 120px;
+  margin: 0 0 14px;
+  border-radius: 10px;
+  object-fit: cover;
+  object-position: center 76%;
+}
+.sidebar-nav > [data-section="profiles"] { --section-color: #b38ade; }
+@media (max-width: 600px) {
+  #actions .task-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #actions .task-filters label:first-child { grid-column: 1 / -1; }
+}
+
+/* Botones de acción y pedidos de cocina */
+body.operations-shell button, body.reception-shell button {
+  border-radius: 10px;
+  font-weight: 650;
+}
+.operations-shell :is(#actions, .header-actions, .card) > button,
+.reception-shell :is(.actions, .calendar-day-stats) > button {
+  padding: 9px 13px;
+  min-height: 44px;
+  line-height: 1.25;
+}
+.operations-shell #actions > button:not(.primary),
+.reception-shell .actions > button:not(.primary):not(.danger-action) {
+  background: #fff;
+  border-color: #cdd9e8;
+  color: #29445d;
+}
+#kitchen-counter { color: #c8ffec; border-color: #4e8d80; }
+.sidebar-nav > [data-section="kitchen"] { --section-color: #68d5b5; }
+#list[data-view="kitchen"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.kitchen-column { padding: 12px; border-radius: 13px; background: #e7eefb; border-top: 3px solid #6487bf; }
+.kitchen-column[data-state="En preparación"] { background: #f1eafa; border-color: #9867bb; }
+.kitchen-column[data-state="Listo"] { background: #e0f2e8; border-color: #5ea786; }
+.kitchen-column h2 span { color: #5e718b; font-size: .85rem; margin-left: 6px; }
+.kitchen-card ul { padding-left: 21px; margin: 0 0 12px; }
+.kitchen-card h3 { font-size: 1.15rem; }
+.kitchen-card small { display: block; margin: 3px 0; color: #466050; }
+.kitchen-card button { margin-top: 10px; }
+.kitchen-notes { background: #fff3dd; border-radius: 8px; padding: 7px 10px; }
+.kitchen-empty { margin: 0; color: #466050; }
+.reception-shell .actions > a.button { display: inline-flex; align-items: center; }
+@media (max-width: 720px) { #list[data-view="kitchen"] { grid-template-columns: 1fr; } }

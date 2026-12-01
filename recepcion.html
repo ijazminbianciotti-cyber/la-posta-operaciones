@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=3">
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=4">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
 
@@ -46,6 +46,10 @@ header { background: #173e32; padding-block: 18px; }
 .calendar-slot.available { background: #f7f9f1; color: #385948; }
 .calendar-slot.reserved { background: #fff0d7; color: #694319; }
 .calendar-slot.occupied { background: #d4ead9; color: #224b36; }
+
+.reservation-details { border: 1px solid #cfddd1; background: #f4f7f2; border-radius: 10px; padding: 10px 14px; }
+.reservation-details summary { cursor: pointer; font-weight: 650; }
+.reservation-details[open] summary { margin-bottom: 12px; }
 </style></head>
 <body class="reception-shell"><header><div class="reception-hero"><div><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1></div><a class="back-link" href="/">Volver a Mis tareas</a></div><div class="section-navigation"><button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav">☰ Menú</button><nav aria-label="Secciones de recepción" id="nav" class="sidebar-nav"></nav></div></header><main><div id="notice" role="status"></div><div id="view" aria-busy="true"><p>Cargando recepción…</p></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
 <script>
@@ -203,19 +207,24 @@ function reservation(room,stay,arrivalDate=focusDate) {
   const roomOptions=rooms.map(r=>[r,'Habitación '+r+(db.capacities[r]?' · hasta '+db.capacities[r]+' huéspedes':'')]);
   dialog(stay?'Editar reserva':'Nueva reserva',form(
     input('Nombre y apellido','name',s.name,'required maxlength="120"')+
-    dayField('Entrada','from',from)+dayField('Salida','to',to)+input('Hora estimada de llegada','arrival',s.arrival,'type="time"')+
-    input('Teléfono o WhatsApp','phone',s.phone,'type="tel" maxlength="40"')+
-    input('Correo','email',s.email,'type="email" maxlength="150"')+
-    input('Documento opcional','document',s.document,'maxlength="40"')+
+    select('Habitación','room',roomOptions,s.room||room||1)+
+    dayField('Entrada','from',from)+dayField('Salida','to',to)+
     input('Adultos','adults',s.adults??1,'type="number" min="1" max="99" required')+
     input('Menores','children',s.children??0,'type="number" min="0" max="99" required')+
-    input('Bebés','babies',s.babies??0,'type="number" min="0" max="99" required')+
-    select('Habitación','room',roomOptions,s.room||room||1)+
-    select('Origen','source',['WhatsApp','Teléfono','Recepción','Booking','Despegar','Otro'],s.source)+
+    amountField('Precio por noche','rate',s.rate)+
     select('Estado','status',s.status==='En estadía'?['En estadía']:states.slice(0,2),s.status)+
-    amountField('Precio por noche','rate',s.rate)+amountField('Descuento','discount',s.discount)+amountField('Cargos extra','extra',s.extra)+
+    '<details class="wide reservation-details"><summary>Contacto, origen y notas</summary><div class="fields">'+
+    input('Teléfono o WhatsApp','phone',s.phone,'type="tel" maxlength="40"')+
+    input('Correo','email',s.email,'type="email" maxlength="150"')+
+    input('Documento','document',s.document,'maxlength="40"')+
+    input('Hora estimada de llegada','arrival',s.arrival,'type="time"')+
+    input('Bebés','babies',s.babies??0,'type="number" min="0" max="99" required')+
+    select('Origen','source',['WhatsApp','Teléfono','Recepción','Booking','Despegar','Otro'],s.source||'Recepción')+
+    '<label class="wide">Notas internas<textarea name="notes" maxlength="2000">'+esc(s.notes)+'</textarea></label></div></details>'+
+    '<details class="wide reservation-details"><summary>Seña, descuentos y extras</summary><div class="fields">'+
+    amountField('Descuento','discount',s.discount)+amountField('Cargos extra','extra',s.extra)+
     (stay?'':amountField('Seña abonada','deposit')+select('Medio de pago de la seña','method',methods)+dayField('Fecha de la seña','paidDate'))+
-    '<label class="wide">Pedidos y notas internas<textarea name="notes" maxlength="2000">'+esc(s.notes)+'</textarea></label>',
+    '</div></details>',
     'Guardar reserva'), async data=>{
       const n=nights(data.from,data.to);
       const r=Number(data.room), guests=Number(data.adults)+Number(data.children)+Number(data.babies);
@@ -235,6 +244,10 @@ function reservation(room,stay,arrivalDate=focusDate) {
       render(); detail(next.id);
     });
   const f=$('modal').querySelector('form');
+  f.addEventListener('invalid',event=>{
+    const section=event.target.closest('details');
+    if (section) section.open=true;
+  },true);
   const updateOptions=()=>{
     const {from,to,adults,children,babies}=f.elements;
     const count=Number(adults.value)+Number(children.value)+Number(babies.value);

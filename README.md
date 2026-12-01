@@ -23,3 +23,14 @@ El ZIP requiere el servidor para sincronizar, autenticar y guardar registros. Ne
 En la web anterior, exportá el JSON de respaldo desde Configuración. En la nueva aplicación, entrá a **Recepción y caja → Configuración → Importar respaldo**. Se valida el formato y se importa únicamente si la base compartida aún está vacía. El archivo anterior se conserva. Reservas, consumos, ventas al público, caja, pagos e historial usan ahora la base compartida.
 
 Cada foto vinculada a una tarea se sirve a sus participantes y a recepción. Las fotos de referencia de las habitaciones están disponibles para el personal identificado. Para probar la carga desde otro teléfono, ambos dispositivos deben usar la misma instancia.
+
+## Invitar al equipo y usar notificaciones
+
+En Cuentas, elegí **Invitar por correo**, indicá nombre, correo y rol y generá el enlace.
+**Abrir correo** prepara un borrador en tu cliente de correo para que lo envíes.
+El enlace vence en 48 horas, es de un solo uso y la persona elige su contraseña
+usando el correo invitado. Crear una cuenta manualmente sigue disponible.
+Las asignaciones y las menciones generan avisos dentro de la app. Los avisos se
+actualizan mientras la pantalla está activa y al volver a abrirla. Una mención de
+recepción permite a esa persona leer la tarea y su evidencia. Los permisos de
+recepción y caja dependen del rol de la cuenta.

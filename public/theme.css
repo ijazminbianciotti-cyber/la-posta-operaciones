@@ -202,3 +202,10 @@ dialog::backdrop { background: #112c23b3; }
 @media (max-width: 859px) {
   .reception-shell .menu-toggle { margin-top: 10px; color: #173e32; background: #fff; }
 }
+
+.header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: end; }
+.header-actions button { font-size: .85rem; }
+#invite { width: min(100%, 460px); margin: 7vh auto; }
+.notification-list { display: grid; gap: 8px; }
+.notification-list button { text-align: left; }
+.notification-list .unread { background: #e7f0fc; border-color: #9cbada; color: #204d76; }

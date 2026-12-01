@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -10,6 +10,9 @@ const db = new DatabaseSync(join(home, 'posta.sqlite'));
 db.exec(`
   PRAGMA journal_mode=WAL;
   PRAGMA busy_timeout=5000;
+  CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, uid TEXT, task TEXT, message TEXT, at TEXT, seen INTEGER DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS alerts_by_user ON alerts(uid,id);
   CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, password TEXT, active INTEGER DEFAULT 1);
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT, expires INTEGER);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -55,7 +58,15 @@ const cookie = req => /(?:^|;\s*)posta=([a-f0-9]{64})(?:;|$)/.exec(req.headers.c
 const sessionCookie = (token, age) => 'posta='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(process.env.COOKIE_SECURE==='1'?'; Secure':'');
 const userFor = req => one('SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.token=? AND s.expires>? AND u.active=1',cookie(req),Date.now());
 const loadTask = id => { const row=one('SELECT body FROM tasks WHERE id=?',id); return row && JSON.parse(row.body); };
-const canSee = (u,t) => manager(u) || t.assignee===u.id || t.creator===u.id;
+const canSee = (u,t) => Boolean(t && (manager(u) || t.assignee===u.id || t.creator===u.id || t.mentioned?.includes(u.id)));
+const digest = token => createHash('sha256').update(token).digest('hex');
+function alert(uid,task,message) {
+  if (uid) exec('INSERT INTO alerts(uid,task,message,at) VALUES(?,?,?,?)',uid,task.id,message,new Date().toISOString());
+}
+function taskName(t) {
+  const place=/^\d+$/.test(t.room)?'Habitación '+t.room:t.room;
+  return place+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
+}
 function photo(data, task) {
   if (!data) return null;
   const match = /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(data);
@@ -114,8 +125,38 @@ const app = createServer(async (req,res) => {
       exec('DELETE FROM sessions WHERE token=?',cookie(req));
       res.setHeader('Set-Cookie',sessionCookie('',0)); return json({});
     }
+    if (path==='/api/invites/accept' && method==='POST') {
+      const {token,password,email}=await read(req);
+      if (typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)) fail('Invitación inválida.');
+      transaction(()=>{
+        const key=digest(token), invite=one('SELECT * FROM invites WHERE token=? AND expires>?',key,Date.now());
+        if (!invite) fail('La invitación venció o ya se usó.',404);
+        if (clean(email,150).toLowerCase()!==invite.email) fail('Usá el correo al que se envió la invitación.');
+        createUser({...invite,password});
+        exec('DELETE FROM invites WHERE token=?',key);
+      });
+      return json({},201);
+    }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/invites' && method==='POST') {
+      if (user.role!=='admin') fail('Sin permiso.',403);
+      const data=await read(req);
+      const email=clean(data.email,150).toLowerCase(), name=clean(data.name,100);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!roles.includes(data.role)) fail('Completá nombre, correo y rol.');
+      if (one('SELECT id FROM users WHERE email=?',email)) fail('Ya existe una cuenta con ese correo.',409);
+      const token=randomBytes(32).toString('hex');
+      exec('INSERT INTO invites VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,name=excluded.name,role=excluded.role,expires=excluded.expires',digest(token),email,name,data.role,Date.now()+172800000);
+      return json({token},201);
+    }
+    if (path==='/api/alerts' && method==='GET') {
+      const visible=all('SELECT id,task,message,at,seen FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100',user.id).filter(n=>canSee(user,loadTask(n.task)));
+      return json(visible);
+    }
+    if (path.startsWith('/api/alerts/') && method==='PATCH') {
+      exec('UPDATE alerts SET seen=1 WHERE id=? AND uid=?',path.split('/').at(-1),user.id);
+      return json({});
+    }
     if (path==='/api/users') {
       if (!manager(user)) fail('Sin permiso.',403);
       if (method==='GET') return json(all('SELECT '+userCols+' FROM users ORDER BY name'));
@@ -180,8 +221,14 @@ const app = createServer(async (req,res) => {
         task.before=photo(data.photo,id);
         record(task,user,'Creó la tarea');
         exec('INSERT INTO tasks VALUES(?,?)',id,JSON.stringify(task));
+        alert(task.assignee,task,'Te asignaron '+taskName(task));
         return task;
       }),201);
+    }
+    if (path.startsWith('/api/tasks/')&&path.endsWith('/mentions')&&method==='GET') {
+      const task=loadTask(path.split('/')[3]);
+      if (!canSee(user,task)) fail('Tarea no encontrada.',404);
+      return json(all('SELECT id,email,name,role FROM users WHERE active=1 ORDER BY name').filter(person=>person.id!==user.id&&(manager(user)||canSee(person,task))));
     }
     if (path.startsWith('/api/tasks/')&&method==='PATCH') {
       const id=path.split('/').at(-1), data=await read(req);
@@ -190,7 +237,22 @@ const app = createServer(async (req,res) => {
         if (!t || !canSee(user,t)) fail('Tarea no encontrada.',404);
         if (t.version!==data.version) fail('La tarea cambió. Volvé a abrirla.',409);
         if (data.action==='assign'&&manager(user)&&t.status!=='Hecho') {
-          t.assignee=assignee(data.assignee,t.kind); record(t,user,'Cambió la asignación',one('SELECT name FROM users WHERE id=?',t.assignee)?.name||'Sin asignar');
+          const previous=t.assignee;
+          t.assignee=assignee(data.assignee,t.kind);
+          if (t.assignee!==previous) alert(t.assignee,t,'Te asignaron '+taskName(t));
+          record(t,user,'Cambió la asignación',one('SELECT name FROM users WHERE id=?',t.assignee)?.name||'Sin asignar');
+        } else if (data.action==='comment' && (manager(user)||t.assignee===user.id||t.creator===user.id)) {
+          const note=clean(data.note);
+          if (!note) fail('Escribí un comentario.');
+          const recipientEmail=clean(data.mention,150).toLowerCase();
+          if (recipientEmail) {
+            const recipient=one('SELECT id,name,role FROM users WHERE email=? AND active=1',recipientEmail);
+            if (!recipient) fail('Ese correo no pertenece a una cuenta activa.');
+            if (!manager(user)&&!canSee(recipient,t)) fail('Recepción puede invitar a otra persona a ver esta tarea.',403);
+            t.mentioned=[...new Set([...(t.mentioned||[]),recipient.id])];
+            alert(recipient.id,t,user.name+' te mencionó en '+taskName(t));
+            record(t,user,'Comentó para @'+recipient.name,note);
+          } else record(t,user,'Comentó',note);
         } else if (data.action==='start'&&t.status==='Pendiente'&&(t.assignee===user.id||manager(user))) {
           t.status='En curso'; record(t,user,'Inició la tarea');
         } else if (data.action==='complete'&&['Pendiente','En curso'].includes(t.status)&&(t.assignee===user.id||manager(user))) {

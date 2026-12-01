@@ -26,8 +26,38 @@ function action(label, run, primary=false) {
   return button;
 }
 function notify(text) { $('notice').textContent=text; }
+let notifications=[], lastAlert=null;
+const bell=$('notification-button');
+async function refreshAlerts() {
+  notifications=await api('alerts');
+  const unread=notifications.filter(n=>!n.seen).length;
+  bell.textContent=unread?'Notificaciones ('+unread+')':'Notificaciones';
+  const newest=notifications[0];
+  if (newest&&lastAlert!==null&&newest.id>lastAlert) notify(newest.message);
+  lastAlert=Math.max(lastAlert||0,newest?.id||0);
+}
+bell.onclick=async ()=>{
+  try {
+    await refreshAlerts();
+    modal('Notificaciones','<div id="notification-list" class="notification-list"></div>');
+    const list=$('notification-list');
+    if (!notifications.length) list.textContent='Todavía no tenés notificaciones.';
+    for (const item of notifications) {
+      const entry=action(item.message+' · '+formatTime(item.at),async ()=>{
+        try {
+          await api('alerts/'+item.id,'PATCH',{});
+          await refresh();
+          const task=tasks.find(t=>t.id===item.task);
+          if (task) showTask(task);
+        } catch(error){$('error').textContent=error.message;}
+      });
+      if (!item.seen) entry.classList.add('unread');
+      list.append(entry);
+    }
+  } catch(error) {notify(error.message);}
+};
 async function refresh() {
-  const {tasks:items,today:date}=await api('tasks');
+  const [{tasks:items,today:date}]=await Promise.all([api('tasks'),refreshAlerts()]);
   tasks=items; today=date;
   render();
 }
@@ -35,7 +65,7 @@ async function enter(account) {
   user=account;page='mine';filter={};
   rooms=await api('rooms');
   if (canManage()) workers=await api('users');
-  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;
+  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=false;$('invite').hidden=true;
   await refresh();
 }
 $('sign-in').onsubmit=async event=>{
@@ -93,7 +123,7 @@ function render() {
     return;
   }
   if (page==='users') {
-    actions.append(action('Crear cuenta',accountForm,true));
+    actions.append(action('Invitar por correo',inviteForm,true),action('Crear cuenta con contraseña',accountForm));
     for (const w of workers) {
       const card=document.createElement('article');
       card.className='card';
@@ -223,6 +253,16 @@ function showTask(t) {
     catch(error){$('error').textContent=error.message;}
     finally {button.disabled=false;}
   };
+  if (mayAct||t.creator===user.id) {
+    buttons.append(action('Comentar o mencionar',async ()=>{
+      try {
+        const people=await api('tasks/'+t.id+'/mentions');
+        const choices=people.map(person=>'<option value="'+esc(person.email)+'">@'+esc(person.name)+'</option>').join('');
+        modal('Comentario interno','<form><label>Comentario<textarea name="note" maxlength="500" required></textarea></label><label>Mencionar a<select name="mention"><option value="">Sin mención</option>'+choices+'</select></label><button class="primary">Publicar comentario</button></form>');
+        bindForm(data=>patch({action:'comment',note:data.note,mention:data.mention}));
+      } catch(error){$('error').textContent=error.message;}
+    }));
+  }
   if (mayAct&&open) {
     if (t.status==='Pendiente') buttons.append(action('Iniciar',event=>direct(event.currentTarget,{action:'start'})));
     if (t.kind==='limpieza') {
@@ -247,11 +287,53 @@ function showTask(t) {
     }
   }
 }
+function inviteForm() {
+  modal('Invitar al equipo','<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Rol<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option><option value="recepcion">Recepción</option><option value="admin">Administración</option></select></label><button class="primary">Generar invitación</button></form>');
+  const form=$('form-area').querySelector('form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('button');
+    button.disabled=true;
+    const data=Object.fromEntries(new FormData(form));
+    try {
+      const {token}=await api('invites','POST',data);
+      const link=new URL('/',location.origin);
+      link.hash='invitar='+token;
+      modal('Invitación lista','<p>El enlace sirve una sola vez y vence en 48 horas.</p><label>Enlace de activación<input id="invite-link" readonly value="'+esc(link.href)+'"></label><div id="invite-actions" class="buttons"></div>');
+      $('invite-actions').append(action('Copiar enlace',async ()=>{
+        try {await navigator.clipboard.writeText(link.href);$('error').textContent='Enlace copiado.';}
+        catch { $('invite-link').select(); }
+      }));
+      const mail=document.createElement('a');
+      mail.className='button';mail.textContent='Abrir correo';
+      mail.href='mailto:'+encodeURIComponent(data.email)+'?subject='+encodeURIComponent('Tu cuenta en La Posta del Jesuita')+'&body='+encodeURIComponent('Activá tu cuenta y elegí tu contraseña: '+link.href);
+      $('invite-actions').append(mail);
+    } catch(error) { $('error').textContent=error.message; }
+    finally { button.disabled=false; }
+  };
+}
 function accountForm() {
   modal('Crear cuenta','<form><label>Nombre<input name="name" required></label><label>Correo<input name="email" type="email" required></label><label>Rol<select name="role">'+Object.entries(roles).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')+'</select></label><label>Contraseña inicial<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><button class="primary">Crear cuenta</button></form>');
   bindForm(async data=>{await api('users','POST',data);workers=await api('users');});
 }
-try { await enter(await api('me')); } catch { $('login').hidden=false; }
+const inviteToken=new URLSearchParams(location.hash.slice(1)).get('invitar');
+if (inviteToken) {
+  $('invite').hidden=false;
+  $('accept-invite').onsubmit=async event=>{
+    event.preventDefault();
+    const data=Object.fromEntries(new FormData(event.target));
+    const button=event.target.querySelector('button');button.disabled=true;
+    try {
+      await api('invites/accept','POST',{...data,token:inviteToken});
+      history.replaceState(null,'','/');
+      await enter(await api('login','POST',data));
+      event.target.reset();notify('Tu cuenta ya está activa.');
+    } catch(error){notify(error.message);}
+    finally {button.disabled=false;}
+  };
+} else {
+  try { await enter(await api('me')); } catch { $('login').hidden=false; }
+}
 setInterval(async ()=>{
   if (!user || document.hidden || $('modal').open || $('actions').contains(document.activeElement)) return;
   try { await refresh(); } catch {}

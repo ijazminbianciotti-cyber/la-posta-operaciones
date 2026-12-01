@@ -8,6 +8,7 @@ function setMenu(open) {
 menuToggle.onclick=()=>setMenu(menuToggle.getAttribute('aria-expanded')!=='true');
 const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza',mantenimiento:'Mantenimiento'};
 let user, tasks=[], workers=[], today='', page='mine', filter={}, rooms=[];
+let taskFilter='all';
 const canManage = () => ['admin','recepcion'].includes(user?.role);
 const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
 const title = t => roomName(t.room)+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
@@ -26,7 +27,7 @@ function action(label, run, primary=false) {
   return button;
 }
 function notify(text) { $('notice').textContent=text; }
-let notifications=[], lastAlert=null;
+let notifications=[], lastAlert=null, invitations=[];
 const bell=$('notification-button');
 async function refreshAlerts() {
   notifications=await api('alerts');
@@ -65,6 +66,7 @@ async function enter(account) {
   user=account;page='mine';filter={};
   rooms=await api('rooms');
   if (canManage()) workers=await api('users');
+  if (user.role==='admin') invitations=await api('invites');
   $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=false;$('invite').hidden=true;
   await refresh();
 }
@@ -88,9 +90,17 @@ function personOptions(kind, selected='') {
 }
 function render() {
   const nav=$('nav');
-  const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Cuentas']]:[])];
+  const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
-    const b=action(label,()=>{setMenu(false);page=value;filter={};render();});
+    const b=action(label,()=>{
+      setMenu(false);
+      if (page===value) return;
+      page=value; filter={}; taskFilter='all'; render();
+      window.scrollTo({top:0});
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        $('list').animate([{opacity:.72,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:200,easing:'ease-out'});
+      }
+    });
     b.dataset.section=value;
     if (value===page) b.setAttribute('aria-current','page');
     return b;
@@ -124,10 +134,23 @@ function render() {
     return;
   }
   if (page==='users') {
-    actions.append(action('Invitar por correo',inviteForm,true),action('Crear cuenta con contraseña',accountForm));
+    $('summary').hidden=false;
+    $('summary').textContent='Cargá los correos del personal para que entren desde sus celulares.';
+    actions.append(action('Invitar por correo',()=>inviteForm(),true),action('Crear cuenta con contraseña',accountForm));
+    for (const invitation of invitations) {
+      const card=document.createElement('article');
+      card.className='card account-card';
+      card.innerHTML=`<p class="tag" data-state="En curso">Invitación pendiente</p><h2>${esc(invitation.name)}</h2><p>${esc(invitation.email)} · ${esc(roles[invitation.role])}</p>`;
+      card.append(action('Generar otro enlace',()=>inviteForm(invitation)),action('Revocar invitación',async ()=>{
+        if (!confirm('¿Revocar la invitación de '+invitation.name+'?')) return;
+        try {await api('invites','DELETE',{email:invitation.email});invitations=await api('invites');render();}
+        catch(error){notify(error.message);}
+      }));
+      list.append(card);
+    }
     for (const w of workers) {
       const card=document.createElement('article');
-      card.className='card';
+      card.className='card account-card';
       card.innerHTML=`<h2>${esc(w.name)}</h2><p>${esc(roles[w.role])} · ${w.active?'Activa':'Inactiva'}</p><p>${esc(w.email)}</p>`;
       if (w.id!==user.id) card.append(action(w.active?'Desactivar':'Reactivar',async ()=>{
         if (!confirm('¿Cambiar el acceso de '+w.name+'?')) return;
@@ -148,7 +171,26 @@ function render() {
     const review=items.filter(t=>t.status==='Para revisar').length;
     const progress=$('task-progress');
     progress.hidden=false;
-    progress.innerHTML=`<div><strong>${pending}</strong><span>Por completar</span></div><div><strong>${review}</strong><span>Para revisar</span></div><div><strong>${done}</strong><span>Listas hoy</span></div>`;
+    const stats=[
+      ['pending',pending,'Por completar'],
+      ['review',review,'Para revisar'],
+      ['done',done,'Listas hoy']
+    ];
+    progress.replaceChildren(...stats.map(([key,count,label])=>{
+      const button=action('',()=>{
+        taskFilter=taskFilter===key?'all':key;
+        render();
+        $('task-progress').querySelector('[data-filter="'+key+'"]')?.focus();
+      });
+      button.dataset.filter=key;
+      button.setAttribute('aria-pressed',String(taskFilter===key));
+      button.innerHTML=`<strong>${count}</strong><span>${label}</span>`;
+      return button;
+    }));
+    if (taskFilter!=='all') {
+      actions.append(action('Mostrar todas',()=>{taskFilter='all';render();}));
+      items=items.filter(t=>taskFilter==='pending'?['Pendiente','En curso'].includes(t.status):taskFilter==='review'?t.status==='Para revisar':t.status==='Hecho');
+    }
   } else {
     const controls=document.createElement('form');
     controls.innerHTML=`<label>Habitación, sector o responsable<input name="query" type="search" value="${esc(filter.query)}"></label><label>Fecha<input name="date" type="date" value="${esc(filter.date)}"></label><label>Área<select name="kind"><option value="">Todas</option><option value="limpieza">Limpieza</option><option value="reparacion">Mantenimiento</option></select></label><button>Filtrar</button>`;
@@ -162,8 +204,8 @@ function render() {
     const empty=document.createElement('section');
     empty.className='empty-state';
     const mine=page==='mine';
-    const lead=mine?'Todavía no tenés tareas asignadas':page==='history'?'Todavía no hay tareas finalizadas':'No se encontraron tareas';
-    const detail=mine?(canManage()?'En el tablero podés ver lo que tiene asignado el equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros o volvé al tablero.';
+    const lead=mine?(taskFilter==='all'?'Todavía no tenés tareas asignadas':'No hay tareas en este estado'):page==='history'?'Todavía no hay tareas finalizadas':'No se encontraron tareas';
+    const detail=mine&&taskFilter!=='all'?'Elegí otro estado o tocá Mostrar todas.':mine?(canManage()?'En el tablero podés ver lo que tiene asignado el equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros o volvé al tablero.';
     empty.innerHTML=`<h2>${lead}</h2><p>${detail}</p>`;
     if (mine&&canManage()) empty.append(action('Ver tablero del equipo',()=>{page='board';filter={};render();}));
     list.append(empty);
@@ -305,9 +347,14 @@ function showTask(t) {
     }
   }
 }
-function inviteForm() {
+function inviteForm(person) {
   modal('Invitar al equipo','<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Rol<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option><option value="recepcion">Recepción</option><option value="admin">Administración</option></select></label><button class="primary">Generar invitación</button></form>');
   const form=$('form-area').querySelector('form');
+  if (person) {
+    form.elements.name.value=person.name;
+    form.elements.email.value=person.email;
+    form.elements.role.value=person.role;
+  }
   form.onsubmit=async event=>{
     event.preventDefault();
     const button=form.querySelector('button');
@@ -315,6 +362,8 @@ function inviteForm() {
     const data=Object.fromEntries(new FormData(form));
     try {
       const {token}=await api('invites','POST',data);
+      invitations=await api('invites');
+      render();
       const link=new URL('/',location.origin);
       link.hash='invitar='+token;
       modal('Invitación lista','<p>El enlace sirve una sola vez y vence en 48 horas.</p><label>Enlace de activación<input id="invite-link" readonly value="'+esc(link.href)+'"></label><div id="invite-actions" class="buttons"></div>');
@@ -354,5 +403,8 @@ if (inviteToken) {
 }
 setInterval(async ()=>{
   if (!user || document.hidden || $('modal').open || $('actions').contains(document.activeElement)) return;
-  try { await refresh(); } catch {}
+  try {
+    if (page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
+    await refresh();
+  } catch {}
 }, 7000);

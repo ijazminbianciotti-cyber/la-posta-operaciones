@@ -313,3 +313,189 @@ body.operations-shell, body.reception-shell {
   .operations-shell .section-navigation .sidebar-nav,
   .reception-shell .section-navigation .sidebar-nav { padding: 24px 14px; border-radius: 0; }
 }
+
+/* Panel de operaciones */
+body.operations-shell, body.reception-shell {
+  --canvas: #f1f5fa;
+  --navy: #101d32;
+  --action-green: #107654;
+  font-family: system-ui, sans-serif;
+}
+body.operations-shell main, body.reception-shell main { max-width: 1480px; }
+.operations-shell header, .reception-shell header {
+  border-bottom: 1px solid #334965;
+}
+.operations-shell header .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font: 700 clamp(.89rem, 2vw, 1.1rem)/1.15 system-ui, sans-serif;
+  letter-spacing: -.015em;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 37px;
+  height: 37px;
+  border-radius: 11px;
+  color: #102d29;
+  background: #a1e9cd;
+}
+.brand small { display: block; margin-top: 4px; color: #bed2e5; font-size: .64rem; font-weight: 550; }
+.operations-shell .header-actions button {
+  background: #20334d;
+  color: #f0f7ff;
+  border-color: #405571;
+  min-height: 40px;
+  padding: 7px 10px;
+}
+.operations-shell .page-intro h1, .operations-shell #login h1, .reception-shell .reception-hero h1 {
+  font-family: system-ui, sans-serif;
+  font-weight: 760;
+  letter-spacing: -.045em;
+}
+.operations-shell .page-intro.with-photo {
+  min-height: clamp(165px, 20vw, 240px);
+  background-image: linear-gradient(90deg,#102139f5 8%,#102139bf 47%,#193a4c24 100%),url('/fotos/Fachada.webp');
+  border-radius: 16px;
+}
+.operations-shell .task-progress div {
+  padding: clamp(10px, 2vw, 17px);
+  border-radius: 13px;
+}
+.operations-shell .task-progress strong { font-size: clamp(1.35rem, 3.5vw, 2rem); letter-spacing: -.06em; }
+.operations-shell .account-card button+button { margin-top: 6px; }
+.operations-shell .card:focus-within { border-color: #8ba8c6; }
+.operations-shell .empty-state { padding: clamp(16px, 4vw, 30px); }
+.reception-shell .back-link { background: #173854ba; }
+.reception-shell .calendar-controls { background: #e7eef8; }
+@media(max-width: 460px) {
+  .operations-shell header { align-items: flex-start; }
+  .brand-mark { display: none; }
+  .operations-shell .header-actions { gap: 4px; }
+  .operations-shell .header-actions button { font-size: .72rem; padding-inline: 7px; }
+}
+
+/* Acentos luminosos de Operaciones */
+body.operations-shell, body.reception-shell {
+  --canvas: #f3f5fa;
+  --navy: #10162c;
+  --line: #dce2ef;
+  --action-green: #087554;
+  --focus-neon: #6a4bef;
+  background: radial-gradient(ellipse at 92% 0%,#eee9fd 0,transparent 42%),var(--canvas);
+}
+.operations-shell header, .reception-shell header {
+  background: linear-gradient(110deg,#10162c,#1c2340);
+  border-bottom-color: #4c4472;
+}
+.operations-shell .section-navigation .sidebar-nav,
+.reception-shell .section-navigation .sidebar-nav {
+  background: linear-gradient(164deg,#11182e 18%,#1c2341 100%);
+  border-color: #332e52;
+}
+.operations-shell .sidebar-nav > :is(button,.button),
+.reception-shell .sidebar-nav > :is(button,.button) {
+  background: #28334b;
+  border-color: #3a4760;
+}
+.operations-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]),
+.reception-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]) {
+  background: linear-gradient(100deg,#d8f9ec,#e8e5ff);
+  color: #15293a;
+  border-color: #b7f2e3;
+  box-shadow: 0 0 16px #a5e8d43b;
+}
+.operations-shell .brand-mark { background: linear-gradient(135deg,#a0f2db,#bab4fb); }
+.operations-shell .page-intro.with-photo {
+  background-image: linear-gradient(95deg,#141833fa 12%,#22294fdc 52%,#4b356c2e 100%),url('/fotos/Fachada.webp');
+  border: 1px solid #9480ed4d;
+  box-shadow: 0 14px 28px #2b245223;
+}
+.operations-shell .primary, .reception-shell button.primary {
+  background: linear-gradient(104deg,#087554,#0c705d);
+  box-shadow: 0 3px 10px #0c72562b;
+}
+.operations-shell .task-progress div:nth-child(1) { background: linear-gradient(135deg,#eef0ff,#e9f1ff); }
+.operations-shell .task-progress div:nth-child(2) { background: linear-gradient(135deg,#f1ebff,#f8f2ff); color: #593a8d; border-color: #d9c7f7; }
+.operations-shell .task-progress div:nth-child(3) { background: linear-gradient(135deg,#e4faef,#e4f7f4); }
+.operations-shell :is(button,a,input,select,textarea):focus-visible,
+.reception-shell :is(button,a,input,select,textarea):focus-visible {
+  outline: 2px solid var(--focus-neon);
+  outline-offset: 3px;
+}
+.operations-shell .card, .reception-shell .panel { box-shadow: 0 4px 16px #2823510e; }
+@media (prefers-reduced-motion: no-preference) {
+  .operations-shell :is(button,.button,.card), .reception-shell :is(button,.back-link) {
+    transition: box-shadow 160ms ease, border-color 160ms ease, transform 160ms ease;
+  }
+  .operations-shell .primary:hover, .reception-shell button.primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px #0c725654;
+  }
+  .operations-shell dialog[open], .reception-shell dialog[open] {
+    animation: posta-dialog-in 190ms cubic-bezier(.2,.72,.35,1) both;
+  }
+  @keyframes posta-dialog-in {
+    from { opacity: 0; transform: translateY(8px) scale(.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+
+/* Resumen de turno y accesos desde el calendario */
+.operations-shell .task-progress > button,
+.reception-shell .calendar-day-stats > button {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  text-align: left;
+  min-width: 0;
+  min-height: 76px;
+  padding: 12px;
+  border: 1px solid #cdd9ef;
+  border-radius: 12px;
+  color: #263f64;
+  background: linear-gradient(135deg,#eef0ff,#f5f8ff);
+}
+.operations-shell .task-progress > button:nth-child(2),
+.reception-shell .calendar-day-stats > button:nth-child(2) {
+  color: #533787;
+  background: linear-gradient(135deg,#f2ebff,#fcf9ff);
+  border-color: #d9cbed;
+}
+.operations-shell .task-progress > button:nth-child(3),
+.reception-shell .calendar-day-stats > button:nth-child(3) {
+  color: #245743;
+  background: linear-gradient(135deg,#e1f7e9,#f1fbf7);
+  border-color: #b7dec8;
+}
+.operations-shell .task-progress > button[aria-pressed="true"],
+.reception-shell .calendar-day-stats > button[aria-pressed="true"] {
+  outline: 2px solid var(--focus-neon);
+  outline-offset: 1px;
+  box-shadow: 0 3px 14px #6843de22;
+}
+.reception-shell .calendar-overview {
+  margin: 12px 0 20px;
+  padding: 14px;
+  border: 1px solid #dce2ef;
+  border-radius: 14px;
+  background: #fff;
+}
+.calendar-overview-title { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
+.calendar-overview-title h3 { margin: 0; }
+.calendar-overview-title span { color: #425471; font-size: .86rem; }
+.calendar-day-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.calendar-day-stats strong { font-size: 1.5rem; line-height: 1; }
+.calendar-day-stats span { font-size: .78rem; }
+.day-detail { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dce2ef; }
+.day-detail button { margin: 0 5px 5px 0; }
+.reception-shell .calendar-scroll { scrollbar-color: #9b9ed2 #eaf0f8; }
+@media (max-width: 460px) {
+  .operations-shell .task-progress > button, .reception-shell .calendar-day-stats > button { padding: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .calendar-slot, .calendar-day-stats > button { transition: background-color 150ms ease, box-shadow 150ms ease; }
+  .calendar-slot:hover { box-shadow: inset 0 0 0 2px #7a72c9; }
+  .day-detail { animation: posta-dialog-in 180ms ease-out both; }
+}

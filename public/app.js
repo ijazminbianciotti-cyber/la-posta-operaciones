@@ -158,7 +158,7 @@ function render() {
   const tabs=[
     ...(user.role==='cocina'?[]:[['mine','Mis tareas']]),
     ...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),
-    ...(hasKitchen()?[['kitchen','Cocina']]:[]),
+    ...((user.role==='cocina'||page==='kitchen')?[['kitchen','Cocina']]:[]),
     ...(canManage()?[['rooms','Habitaciones'],['history','Historial de tareas'],['users','Equipo y accesos'],['profiles','Configuración']]:[]),
     ['guide','Guía de uso']
   ];
@@ -184,7 +184,7 @@ function render() {
     restaurant.dataset.section='Restaurante';
     restaurant.href='/restaurante';
     restaurant.textContent='🍽️ Restaurante';
-    nav.querySelector('[data-section="kitchen"]').before(restaurant);
+    (nav.querySelector('[data-section="kitchen"]')||nav.querySelector('[data-section="rooms"]')).before(restaurant);
   }
   const list=$('list'), actions=$('actions');
   $('heading').textContent=sectionIcons[page]+' '+tabs.find(([value])=>value===page)[1];
@@ -357,7 +357,10 @@ function renderGuide(list) {
 function renderKitchen(actions,list) {
   $('summary').hidden=false;
   $('summary').textContent='Pedidos con hora de entrada y estado de preparación.';
-  actions.append(action('Nuevo pedido',kitchenForm,true));
+  if (canManage()) {
+    const link=document.createElement('a');
+    link.className='button';link.href='/restaurante';link.textContent='Volver a Restaurante';actions.append(link);
+  }
   const formatter=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit'});
   for (const status of kitchenStates) {
     const group=document.createElement('section');
@@ -386,32 +389,6 @@ function renderKitchen(actions,list) {
     }
     list.append(group);
   }
-}
-async function kitchenForm() {
-  const id=crypto.randomUUID();
-  try {
-    const occupied=await api('kitchen-rooms');
-    const options=occupied.map(stay=>`<option value="${esc(stay.id)}">Habitación ${esc(stay.room)}</option>`).join('');
-    modal('Nuevo pedido',`<form><label>Cargar a una habitación<select name="stayId"><option value="">Sin cargo a habitación</option>${options}</select></label>
-      <label id="order-destination">Mesa, habitación o mostrador<input name="destination" placeholder="Ej. Mesa 4" maxlength="80" required></label>
-      <label id="order-amount" hidden>Importe total del pedido<input name="amount" type="number" min="0.01" max="999999999.99" step="0.01"></label>
-      <label>Platos y cantidades, uno por renglón<textarea name="items" placeholder="2 milanesas con papas" maxlength="4900" rows="4" required></textarea></label>
-      <label>Notas para Cocina<textarea name="notes" placeholder="Ej. Una sin sal" maxlength="500"></textarea></label>
-      <button class="primary">Cargar pedido</button></form>`);
-    const fields=$('form-area').querySelector('form').elements;
-    fields.stayId.onchange=()=>{
-      const charge=Boolean(fields.stayId.value);
-      $('order-destination').hidden=charge;
-      $('order-amount').hidden=!charge;
-      fields.destination.required=!charge;
-      fields.amount.required=charge;
-    };
-    bindForm(data=>{
-      const stay=occupied.find(item=>item.id===data.stayId);
-      return api('kitchen','POST',{id,stayId:data.stayId,amount:stay?Math.round(Number(data.amount)*100):undefined,
-        destination:stay?'Habitación '+stay.room:data.destination,items:data.items.split(/\r?\n/),notes:data.notes});
-    });
-  } catch(error){notify(error.message);}
 }
 function renderArea(actions,list,cleaning) {
   $('summary').hidden=false;

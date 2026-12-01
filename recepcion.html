@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=18">
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=19">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
 
@@ -271,10 +271,98 @@ function stayRows(stays,term) {
   return table(['Habitación','Huésped','Entrada y salida','Estado','Pendiente',''],stays.filter(s=>matchesStay(s,term))
     .map(s=>[s.room,esc(s.name),esc(dateText(s.from))+' a '+esc(dateText(s.to)),statusBadge(s.status),money(balance(s)),btn('Abrir','detail',s.id)]),'No hay estadías para mostrar.');
 }
+function restaurantAccounts(pendingOnly=false) {
+  const accounts=(db.checks??[]).filter(account=>!pendingOnly||account.status==='Pendiente de cobro').slice().reverse();
+  return '<section class="panel"><h3>'+(pendingOnly?'Comandas por cobrar':'Cuentas de comandas')+'</h3>'+
+    table(['Fecha','Destino','Detalle','Total','Estado',''],accounts.map(account=>[
+      esc(dateText(account.date)),esc(account.destination),account.lines.map(line=>esc(line.quantity+' × '+line.name)).join('<br>'),
+      money(account.amount),esc(account.status),account.status==='Pendiente de cobro'?btn('Cobrar','restaurant-pay',account.id,true):''
+    ]),'No hay cuentas para mostrar.')+'</section>';
+}
+async function sendOrder(body) {
+  let response,result;
+  try {
+    response=await fetch('/api/restaurant-orders',{method:'POST',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    result=await response.json();
+  } catch {
+    throw Error('No pudimos confirmar el envío. Reintentá desde esta misma comanda.');
+  }
+  if (!response.ok) throw Error(result.error);
+}
+function restaurantOrder() {
+  const id=uid();
+  const roomsInHouse=db.stays.filter(s=>s.status==='En estadía').map(s=>[s.id,'Habitación '+s.room]);
+  dialog('Nueva comanda',form(
+    select('Cargar a una habitación','stayId',[['','Cobrar en Caja'],...roomsInHouse],'')+
+    input('Mesa o mostrador','destination','','maxlength="80" required')+
+    '<div class="wide" id="order-lines"></div><div class="wide">'+btn('Agregar ítem','order-add')+'</div>'+
+    '<label class="wide">Notas para Cocina<textarea name="notes" maxlength="500" placeholder="Ej. Sin sal"></textarea></label>'+
+    '<p class="wide"><strong>Total <output id="order-total"></output></strong></p>',
+    'Aceptar y enviar a Cocina'),async data=>{
+      const submit=$('modal').querySelector('button[type=submit], form button.primary');
+      if (submit.disabled) return;
+      submit.disabled=true;
+      try {
+        const lines=[...$('order-lines').children].map(row=>({
+          name:row.querySelector('[data-name]').value.trim(),
+          quantity:Number(row.querySelector('[data-quantity]').value),
+          unit:cents(row.querySelector('[data-unit]').value)
+        }));
+        await sendOrder({id,stayId:data.stayId,destination:data.destination,notes:data.notes,lines});
+        $('modal').close();
+        $('notice').textContent=data.stayId?'Comanda enviada y cargada a la habitación.':'Comanda enviada. La cuenta ya está en Caja.';
+        const latest=await reception().catch(()=>null);
+        if (latest&&latest.version>=dataVersion) {db=latest.data;dataVersion=latest.version;render();}
+      } finally {submit.disabled=false;}
+    });
+  const f=$('modal').querySelector('form');
+  f.elements.stayId.onchange=()=>{
+    const room=Boolean(f.elements.stayId.value);
+    f.elements.destination.required=!room;
+    f.elements.destination.disabled=room;
+    f.elements.destination.closest('label').hidden=room;
+  };
+  f.addEventListener('input',updateOrderTotal);
+  addOrderLine();
+}
+function addOrderLine() {
+  const rows=$('order-lines');
+  if (rows.children.length>=30) return;
+  const row=document.createElement('div');
+  row.className='comanda-line';
+  row.innerHTML='<label>Plato o bebida<input data-name required maxlength="120"></label>'+
+    '<label>Cantidad<input type="number" data-quantity required min="1" max="999" step="1" value="1"></label>'+
+    '<label>Precio unitario (ARS)<input type="number" data-unit required min="0" max="999999999.99" step="0.01"></label>'+
+    btn('Quitar','order-remove');
+  rows.append(row);
+  row.querySelector('input').focus();
+  updateOrderTotal();
+}
+function updateOrderTotal() {
+  const rows=$('order-lines');
+  if (!rows) return;
+  const total=[...rows.children].reduce((sum,row)=>sum+Number(row.querySelector('[data-quantity]').value)*cents(row.querySelector('[data-unit]').value),0);
+  $('order-total').textContent=money(total)+' ARS';
+}
+function restaurantPayment(id) {
+  const account=(db.checks??[]).find(item=>item.id===id&&item.status==='Pendiente de cobro');
+  if (!account) return;
+  dialog('Cobrar · '+account.destination,'<p>Total: '+money(account.amount)+'</p>'+
+    form(select('Medio de pago','method',methods),'Registrar cobro'),async data=>{
+      await save(next=>{
+        const pending=next.checks.find(item=>item.id===id&&item.status==='Pendiente de cobro');
+        if (!pending) throw Error('La cuenta ya se cobró.');
+        pending.status='Cobrada';
+        next.sales.push({amount:pending.amount,description:pending.destination+' · '+pending.lines.map(line=>line.quantity+' × '+line.name).join(' · '),date:today(),method:data.method,orderId:id});
+      });
+      $('modal').close();render();
+      $('notice').textContent='Cobro registrado en Caja.';
+    });
+}
 function restaurantView() {
   const sales=db.sales.slice().reverse();
   const charges=db.stays.flatMap(s=>s.charges.map(c=>({...c,room:s.room}))).sort((a,b)=>b.date.localeCompare(a.date));
-  return '<div class="restaurant-heading"><img src="/fotos/Restaurante.webp" alt="Almuerzo en Bar Barroco" loading="lazy"></div><div class="bar"><h2>Restaurante</h2><div class="actions"><a class="button" href="/#cocina">Abrir pedidos de Cocina</a>'+btn('Cargar a habitación','charge','',true)+btn('Venta al público','sale')+'</div></div><section class="panel"><h3>Consumos de huéspedes</h3>'+table(['Fecha','Habitación','Detalle','Importe'],charges.map(c=>[dateText(c.date),c.room,esc(c.description)+(c.source==='Cocina'?' <span class="booking-status">Cocina</span>':''),money(c.amount)]),'Todavía no hay consumos.')+'</section><section class="panel"><h3>Ventas al público</h3>'+table(['Fecha','Detalle','Medio de pago','Importe'],sales.map(s=>[dateText(s.date),esc(s.description),esc(s.method),money(s.amount)]),'Todavía no hay ventas.')+'</section>';
+  return '<div class="restaurant-heading"><img src="/fotos/Restaurante.webp" alt="Almuerzo en Bar Barroco" loading="lazy"></div><div class="bar"><h2>Restaurante</h2><div class="actions"><a class="button" href="/#cocina">Abrir pedidos de Cocina</a>'+btn('Nueva comanda','restaurant-new','',true)+'</div></div>'+restaurantAccounts()+'<section class="panel"><h3>Consumos de huéspedes</h3>'+table(['Fecha','Habitación','Detalle','Importe'],charges.map(c=>[dateText(c.date),c.room,esc(c.description)+(c.source==='Cocina'?' <span class="booking-status">Cocina</span>':''),money(c.amount)]),'Todavía no hay consumos.')+'</section><section class="panel"><h3>Ventas al público</h3>'+table(['Fecha','Detalle','Medio de pago','Importe'],sales.map(s=>[dateText(s.date),esc(s.description),esc(s.method),money(s.amount)]),'Todavía no hay ventas.')+'</section>';
 }
 function ledger(date) {
   const paid=db.stays.flatMap(s=>s.payments.map(p=>({...p,description:'Cobro · Hab. '+s.room+' · '+s.name})));
@@ -284,7 +372,7 @@ function net(rows,method) { return sum(rows.filter(row=>row.method===method)); }
 function cashView() {
   const rows=ledger(cashDate);
   const closing=db.closures.find(c=>c.date===cashDate);
-  return '<div class="bar"><h2>Caja diaria</h2><label>Fecha<input id="cashDate" type="date" value="'+cashDate+'"></label></div>'+metrics(methods.map(method=>[method+' neto',net(rows,method)]))+'<section class="panel"><div class="bar"><h3>Movimientos</h3><div class="actions">'+btn('Registrar gasto','expense')+btn(closing?'Actualizar cierre':'Cerrar caja','close','',true)+'</div></div>'+table(['Detalle','Medio de pago','Importe'],rows.map(r=>[esc(r.description),esc(r.method),money(r.amount)]),'Sin movimientos en esta fecha.')+'</section><section class="panel"><h3>Historial de cierres</h3>'+table(['Fecha','Fondo inicial','Esperado','Contado','Diferencia'],db.closures.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(c=>[dateText(c.date),money(c.opening),money(c.expected),money(c.count),money(c.count-c.expected)+(c.expected!==c.opening+net(ledger(c.date),'Efectivo')?' · Revisar cierre':'')]),'Todavía no hay cierres guardados.')+'</section>';
+  return '<div class="bar"><h2>Caja diaria</h2><label>Fecha<input id="cashDate" type="date" value="'+cashDate+'"></label></div>'+metrics(methods.map(method=>[method+' neto',net(rows,method)]))+restaurantAccounts(true)+'<section class="panel"><div class="bar"><h3>Movimientos</h3><div class="actions">'+btn('Registrar gasto','expense')+btn(closing?'Actualizar cierre':'Cerrar caja','close','',true)+'</div></div>'+table(['Detalle','Medio de pago','Importe'],rows.map(r=>[esc(r.description),esc(r.method),money(r.amount)]),'Sin movimientos en esta fecha.')+'</section><section class="panel"><h3>Historial de cierres</h3>'+table(['Fecha','Fondo inicial','Esperado','Contado','Diferencia'],db.closures.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(c=>[dateText(c.date),money(c.opening),money(c.expected),money(c.count),money(c.count-c.expected)+(c.expected!==c.opening+net(ledger(c.date),'Efectivo')?' · Revisar cierre':'')]),'Todavía no hay cierres guardados.')+'</section>';
 }
 function settingsView() {
   return '<h2>Configuración</h2><section class="panel"><h3>Importar respaldo</h3><label>Archivo JSON<input id="backup-file" type="file" accept=".json,application/json"></label><button type="button" data-action="import-local">Importar datos de este navegador</button></section><section class="panel"><h3>Capacidad de habitaciones</h3><p>Ingresá la capacidad de cada habitación para que se tenga en cuenta al reservar. Un campo vacío indica capacidad sin configurar.</p><form id="capacities"><div class="fields">'+rooms.map(r=>input('Habitación '+r,'r'+r,db.capacities[r]??'','type="number" min="1" max="99" step="1"')).join('')+'</div><div class="actions"><button class="primary">Guardar capacidades</button></div></form></section><section class="panel"><h3>Copia de seguridad</h3><p>Guardá una copia privada de los registros de este navegador.</p>'+btn('Descargar copia JSON','backup')+'</section>';
@@ -486,6 +574,13 @@ document.addEventListener('click',async event=>{
       case 'detail': detail(value);break;
       case 'edit': reservation(undefined,byStay(value));break;
       case 'dismiss': $('modal').close();break;
+      case 'restaurant-new': restaurantOrder();break;
+      case 'restaurant-pay': restaurantPayment(value);break;
+      case 'order-add': addOrderLine();break;
+      case 'order-remove':
+        if ($('order-lines').children.length>1) button.closest('.comanda-line').remove();
+        else button.closest('.comanda-line').querySelector('[data-name]').focus();
+        updateOrderTotal();break;
       case 'pay': case 'charge': case 'sale': case 'expense': transaction(action,value);break;
       case 'finish': case 'cancel': case 'checkin': await changeState(value,action);break;
       case 'close': closeCash();break;

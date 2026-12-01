@@ -165,6 +165,42 @@ const app = createServer(async (req,res) => {
     }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/restaurant-orders'&&method==='POST') {
+      if (!manager(user)) fail('Sin permiso.',403);
+      const data=await read(req);
+      const id=clean(data.id,36), stayId=clean(data.stayId,120);
+      let destination=clean(data.destination,80);
+      if (!/^[a-f0-9-]{36}$/.test(id)||(!stayId&&!destination)||!Array.isArray(data.lines)||!data.lines.length||data.lines.length>30) fail('Indicá el destino y entre 1 y 30 ítems.');
+      const lines=data.lines.map(line=>{
+        const name=clean(line?.name,120), quantity=line?.quantity, unit=line?.unit;
+        if (!name||!Number.isSafeInteger(quantity)||quantity<1||quantity>999||!Number.isSafeInteger(unit)||unit<0||unit>99999999999) fail('Revisá los platos, cantidades y precios.');
+        return {name,quantity,unit};
+      });
+      const amount=lines.reduce((sum,line)=>sum+line.quantity*line.unit,0);
+      if (amount<1||amount>99999999999) fail('Revisá el total de la comanda.');
+      const items=lines.map(line=>line.quantity+' × '+line.name);
+      const created=transaction(()=>{
+        const existing=one('SELECT author_id FROM kitchen_orders WHERE id=?',id);
+        if (existing) {
+          if (existing.author_id!==user.id) fail('La comanda ya existe.',409);
+          return false;
+        }
+        const reception=JSON.parse(one('SELECT body FROM reception WHERE id=1').body);
+        const date=day();
+        if (stayId) {
+          const stay=reception.stays.find(item=>item.id===stayId&&item.status==='En estadía');
+          if (!stay) fail('La habitación ya no tiene una estadía activa.',409);
+          destination='Habitación '+stay.room;
+          stay.charges.push({id,description:items.join(' · '),amount,date,source:'Cocina'});
+        }
+        (reception.checks??=[]).push({id,destination,lines,amount,date,status:stayId?'Cargada a habitación':'Pendiente de cobro'});
+        exec('INSERT INTO kitchen_orders(id,destination,items,notes,created_at,author,author_id) VALUES(?,?,?,?,?,?,?)',
+          id,destination,JSON.stringify(items),clean(data.notes,500),new Date().toISOString(),user.name,user.id);
+        exec('UPDATE reception SET body=?,version=version+1 WHERE id=1',JSON.stringify(reception));
+        return true;
+      });
+      return json({id},created?201:200);
+    }
     if (path==='/api/kitchen-rooms'&&method==='GET') {
       if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
       const {stays}=JSON.parse(one('SELECT body FROM reception WHERE id=1').body);
@@ -423,6 +459,7 @@ const app = createServer(async (req,res) => {
           if (version!==current.version) fail('Otro turno guardó cambios. Recargá antes de volver a guardar.',409);
           const previous=JSON.parse(current.body);
           data.blocks??=previous.blocks??[];
+          data.checks??=previous.checks??[];
           validateOccupancy(data.stays,previous.stays,data.blocks);
           exec('UPDATE reception SET body=?,version=version+1 WHERE id=1',JSON.stringify(data));
           return {version:version+1};
@@ -467,6 +504,7 @@ function validateReception(d) {
   if (d?.version!==1 || !d.capacities || Array.isArray(d.capacities) || typeof d.capacities!=='object' || !['stays','sales','moves','closures'].every(k=>Array.isArray(d[k]))) fail('El respaldo de recepción no tiene el formato esperado.');
   const blocks=d.blocks??[];
   if (!Array.isArray(blocks)||blocks.some(b=>!b||typeof b.id!=='string'||!Number.isInteger(b.room)||b.room<1||b.room>20||!validDate(b.from)||!validDate(b.to)||b.from>=b.to||!clean(b.reason)||b.reason.length>500)||new Set(blocks.map(b=>b.id)).size!==blocks.length) fail('Revisá los datos de los bloqueos por reparación.');
+  if (d.checks!==undefined&&(!Array.isArray(d.checks)||d.checks.some(c=>!c||typeof c.id!=='string'||typeof c.destination!=='string'||!validDate(c.date)||!Number.isSafeInteger(c.amount)||!['Pendiente de cobro','Cobrada','Cargada a habitación'].includes(c.status)||!Array.isArray(c.lines)||c.lines.some(l=>!l||typeof l.name!=='string'||!Number.isSafeInteger(l.quantity)||!Number.isSafeInteger(l.unit))))) fail('Hay cuentas de restaurante inválidas.');
   const validRow=r=>r && Number.isSafeInteger(r.amount)&&typeof r.date==='string';
   if (!d.stays.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&typeof s.status==='string'&&typeof s.from==='string'&&typeof s.to==='string'&&Number.isInteger(s.room)&&s.room>=1&&s.room<=20&&['rate','extra','discount'].every(k=>Number.isSafeInteger(s[k]))&&['payments','charges'].every(k=>Array.isArray(s[k])&&s[k].every(validRow))) || !d.sales.every(validRow) || !d.moves.every(validRow) || !d.closures.every(c=>c&&typeof c.date==='string'&&['opening','count','expected'].every(k=>Number.isSafeInteger(c[k])))) fail('El archivo contiene registros inválidos.');
 }

@@ -680,3 +680,16 @@ body.operations-shell button, body.reception-shell button {
 
 .operations-shell .danger-action { background: #ffeaeb; color: #86232b; border-color: #d38f94; }
 .operations-shell .task-card .tag[data-state="Cancelada"] { background: #ffeaeb; color: #86232b; }
+
+.comanda-line {
+  display: grid;
+  grid-template-columns: minmax(130px,2fr) minmax(75px,1fr) minmax(115px,1fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin-block: 8px;
+}
+.reception-shell #modal label[hidden] { display: none; }
+@media (max-width: 560px) {
+  .comanda-line { grid-template-columns: 1fr 1fr; padding-block: 8px; border-bottom: 1px solid #d9e3d8; }
+  .comanda-line label:first-child { grid-column: 1 / -1; }
+}

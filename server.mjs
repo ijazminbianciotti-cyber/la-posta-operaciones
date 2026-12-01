@@ -431,8 +431,9 @@ const app = createServer(async (req,res) => {
     }
     if (path.startsWith('/api/')) fail('Ruta no disponible.',404);
     if (method!=='GET') fail('Método inválido.',405);
-    if (path==='/recepcion' && (!user||!manager(user))) {res.writeHead(302,{Location:'/'});return res.end();}
-    const file=path==='/'?'public/index.html':path==='/recepcion'?'recepcion.html':/^\/(?:app\.js|theme\.css|fotos\/[\w-]+\.webp)$/.test(path)?'public'+path:null;
+    const receptionPage=path==='/recepcion'||path==='/restaurante';
+    if (receptionPage && (!user||!manager(user))) {res.writeHead(302,{Location:'/'});return res.end();}
+    const file=path==='/'?'public/index.html':receptionPage?'recepcion.html':/^\/(?:app\.js|theme\.css|fotos\/[\w-]+\.webp)$/.test(path)?'public'+path:null;
     if (!file) fail('Página no encontrada.',404);
     const mime=file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'image/webp';
     res.writeHead(200,{'Content-Type':mime});

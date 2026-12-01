@@ -179,6 +179,12 @@ function render() {
   if (canManage()) {
     const link=document.createElement('a');
     link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='📋 Recepción y caja';nav.querySelector('[data-section="mine"]').after(link);
+    const restaurant=document.createElement('a');
+    restaurant.className='button';
+    restaurant.dataset.section='Restaurante';
+    restaurant.href='/restaurante';
+    restaurant.textContent='🍽️ Restaurante';
+    nav.querySelector('[data-section="kitchen"]').before(restaurant);
   }
   const list=$('list'), actions=$('actions');
   $('heading').textContent=sectionIcons[page]+' '+tabs.find(([value])=>value===page)[1];

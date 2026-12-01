@@ -91,7 +91,15 @@ function render() {
   const nav=$('nav');
   const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
-    const b=action(label,()=>{setMenu(false);page=value;filter={};render();});
+    const b=action(label,()=>{
+      setMenu(false);
+      if (page===value) return;
+      page=value; filter={}; render();
+      window.scrollTo({top:0});
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        $('list').animate([{opacity:.72,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:200,easing:'ease-out'});
+      }
+    });
     b.dataset.section=value;
     if (value===page) b.setAttribute('aria-current','page');
     return b;

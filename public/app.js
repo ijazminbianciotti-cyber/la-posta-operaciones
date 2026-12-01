@@ -32,10 +32,16 @@ kitchenButton.onclick=()=>{
 const canManage = () => ['admin','recepcion'].includes(user?.role);
 const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
 const title = t => roomName(t.room)+(t.kind==='limpieza'?(t.bed?' · Cama '+t.bed:' · Limpieza'):' · Reparación');
-const formatTime = value => new Date(value).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
+const dateTimeFormatter=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
+const formatTime = value => dateTimeFormatter.format(new Date(value));
 async function api(path,method='GET',body) {
-  const response=await fetch('/api/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
-  const data=await response.json();
+  let response, data;
+  try {
+    response=await fetch('/api/'+path,{method,signal:AbortSignal.timeout(method==='GET'?12000:25000),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    data=await response.json();
+  } catch {
+    throw new Error(method==='GET'?'No pudimos cargar los datos. Revisá la conexión e intentá de nuevo.':'No pudimos confirmar el cambio. Revisá si quedó guardado antes de repetirlo.');
+  }
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -77,22 +83,52 @@ bell.onclick=async ()=>{
     }
   } catch(error) {notify(error.message);}
 };
-async function refresh() {
+let refreshPending, renderedState;
+function viewState() {
+  if (page==='kitchen') return JSON.stringify(kitchenOrders);
+  if (page==='profiles') return JSON.stringify(staffProfiles);
+  if (page==='users') return JSON.stringify([workers,invitations]);
+  if (page==='rooms') return '';
+  return JSON.stringify([today,tasks.map(t=>[t.id,t.version,t.assigneeName,t.progress])]);
+}
+function canRedraw() {
+  return !document.hidden&&!$('modal').open&&!$('workspace').matches(':active')
+    &&!$('actions').contains(document.activeElement);
+}
+async function refresh(background=false) {
+  if (refreshPending) {
+    if (background) return;
+    await refreshPending.catch(()=>{});
+    return refresh();
+  }
+  const pending=loadUpdates(background);
+  refreshPending=pending;
+  try { await pending; }
+  finally { refreshPending=null; }
+}
+async function loadUpdates(background) {
+  if (background&&canManage()&&(page==='profiles'||page==='board')) staffProfiles=await api('staff-profiles');
+  if (background&&page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
   if (user.role==='cocina') {
     await refreshKitchen();
   } else {
-    const [{tasks:items,today:date}]=await Promise.all([api('tasks'),refreshAlerts(),...(hasKitchen()?[refreshKitchen()]:[])]);
-    tasks=items; today=date;
+    const [result]=await Promise.allSettled([api('tasks'),refreshAlerts(),...(hasKitchen()?[refreshKitchen()]:[])]);
+    if (result.status==='fulfilled') {
+      tasks=result.value.tasks;
+      today=result.value.today;
+    } else if (!background) throw result.reason;
   }
-  render();
+  if (!background||(canRedraw()&&viewState()!==renderedState)) render();
 }
 async function enter(account) {
   user=account;
   page=user.role==='cocina'||(hasKitchen()&&location.hash==='#cocina')?'kitchen':areaPages[user.role]||'mine';
   filter={};
-  rooms=await api('rooms');
-  if (canManage()) [workers,staffProfiles]=await Promise.all([api('users'),api('staff-profiles')]);
-  if (user.role==='admin') invitations=await api('invites');
+  await Promise.all([
+    api('rooms').then(value=>{rooms=value;}),
+    ...(canManage()?[api('users').then(value=>{workers=value;}),api('staff-profiles').then(value=>{staffProfiles=value;})]:[]),
+    ...(user.role==='admin'?[api('invites').then(value=>{invitations=value;})]:[])
+  ]);
   $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=user.role==='cocina';kitchenButton.hidden=!hasKitchen();$('invite').hidden=true;
   await refresh();
 }
@@ -117,6 +153,7 @@ function personOptions(kind, selected='') {
     (inactive?option(inactive,inactive.name+' (inactivo)'):'');
 }
 function render() {
+  renderedState=viewState();
   const nav=$('nav');
   const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
@@ -541,15 +578,13 @@ if (inviteToken) {
 } else {
   try { await enter(await api('me')); } catch { $('login').hidden=false; }
 }
-setInterval(async ()=>{
-  if (!user || document.hidden) return;
-  if ($('modal').open || $('actions').contains(document.activeElement)) {
-    if (hasKitchen()) await refreshKitchen().catch(()=>{});
-    return;
-  }
+async function pollUpdates() {
   try {
-    if (canManage()&&(page==='profiles'||page==='board')) staffProfiles=await api('staff-profiles');
-    if (page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
-    await refresh();
-  } catch {}
-}, 7000);
+    if (user&&!document.hidden) await refresh(true);
+  } catch {
+    // Keep the current view available during a connection interruption.
+  } finally {
+    setTimeout(pollUpdates,7000);
+  }
+}
+setTimeout(pollUpdates,7000);

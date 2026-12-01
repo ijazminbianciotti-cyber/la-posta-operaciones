@@ -262,10 +262,20 @@ const app = createServer(async (req,res) => {
       const tasks=all('SELECT body FROM tasks').map(r=>JSON.parse(r.body));
       const visible=tasks.filter(t=>canSee(user,t));
       const names=new Map(all('SELECT id,name FROM users UNION ALL SELECT id,name FROM staff_profiles').map(a=>[a.id,a.name]));
-      return json({today:day(),tasks:visible.map(t=>{
-        const beds=tasks.filter(b=>t.kind==='limpieza'&&t.bed&&b.kind==='limpieza'&&b.bed&&b.room===t.room&&b.date===t.date&&b.shift===t.shift);
-        return {...t,assigneeName:names.get(t.assignee)||'',progress:[beds.filter(b=>b.status==='Hecho').length,beds.length]};
-      })});
+      const bedGroup=t=>JSON.stringify([t.room,t.date,t.shift]);
+      const bedProgress=new Map();
+      for (const task of tasks) {
+        if (task.kind!=='limpieza'||!task.bed) continue;
+        const key=bedGroup(task);
+        const progress=bedProgress.get(key)||[0,0];
+        progress[0]+=Number(task.status==='Hecho');
+        progress[1]++;
+        bedProgress.set(key,progress);
+      }
+      return json({today:day(),tasks:visible.map(t=>({
+        ...t,assigneeName:names.get(t.assignee)||'',
+        progress:t.kind==='limpieza'&&t.bed?bedProgress.get(bedGroup(t)):[0,0]
+      }))});
     }
     if (path==='/api/tasks'&&method==='POST') {
       const data=await read(req);

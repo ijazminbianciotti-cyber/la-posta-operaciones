@@ -625,3 +625,19 @@ body.operations-shell button, body.reception-shell button {
   border-radius: 36px 36px 0 0;
   background: #ac8e6d;
 }
+
+#list[data-view="rooms"] {
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,195px),1fr));
+}
+.room-card { align-content: start; }
+.room-card .room-door { min-height: 146px; background: linear-gradient(140deg,#f4e7d2,#deceba); }
+.room-card .button { text-align: center; }
+#order-destination[hidden], #order-amount[hidden] { display: none; }
+.reception-room { align-content: start; }
+.reception-room h3 { margin: 0; }
+.reception-room .booking-status { justify-self: start; }
+.reception-shell .repair-block {
+  background: #ffead9;
+  color: #733d17;
+  border-color: #c47740;
+}

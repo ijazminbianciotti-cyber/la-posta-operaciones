@@ -150,6 +150,11 @@ const app = createServer(async (req,res) => {
     }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/kitchen-rooms'&&method==='GET') {
+      if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
+      const {stays}=JSON.parse(one('SELECT body FROM reception WHERE id=1').body);
+      return json(stays.filter(stay=>stay.status==='En estadía').map(({id,room})=>({id,room})));
+    }
     if (path==='/api/kitchen' && ['GET','POST'].includes(method)) {
       if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
       if (method==='GET') {
@@ -158,13 +163,32 @@ const app = createServer(async (req,res) => {
         return json(rows.map(row=>({...row,items:JSON.parse(row.items)})));
       }
       const data=await read(req);
-      const id=clean(data.id,36), destination=clean(data.destination,80);
+      const id=clean(data.id,36);
+      let destination=clean(data.destination,80);
       const items=Array.isArray(data.items)?data.items.map(item=>clean(item,160)).filter(Boolean):[];
       if (!/^[a-f0-9-]{36}$/.test(id)||!destination||!items.length||items.length>30) fail('Indicá la mesa o habitación y entre 1 y 30 platos.');
-      const result=exec('INSERT OR IGNORE INTO kitchen_orders(id,destination,items,notes,created_at,author,author_id) VALUES(?,?,?,?,?,?,?)',
-        id,destination,JSON.stringify(items),clean(data.notes,500),new Date().toISOString(),user.name,user.id);
-      if (!result.changes && one('SELECT author_id FROM kitchen_orders WHERE id=?',id)?.author_id!==user.id) fail('Pedido inválido.',409);
-      return json({id},result.changes?201:200);
+      const created=transaction(()=>{
+        const existing=one('SELECT author_id FROM kitchen_orders WHERE id=?',id);
+        if (existing) {
+          if (existing.author_id!==user.id) fail('Pedido inválido.',409);
+          return false;
+        }
+        const stayId=clean(data.stayId,120);
+        const amount=data.amount;
+        if (stayId) {
+          if (!Number.isSafeInteger(amount)||amount<1||amount>99999999999) fail('Ingresá el importe total del pedido.');
+          const reception=JSON.parse(one('SELECT body FROM reception WHERE id=1').body);
+          const stay=reception.stays.find(item=>item.id===stayId&&item.status==='En estadía');
+          if (!stay) fail('La estadía ya no está activa. Actualizá las habitaciones disponibles.',409);
+          destination='Habitación '+stay.room;
+          stay.charges.push({id,description:items.join(' · '),amount,date:day(),source:'Cocina'});
+          exec('UPDATE reception SET body=?,version=version+1 WHERE id=1',JSON.stringify(reception));
+        }
+        exec('INSERT INTO kitchen_orders(id,destination,items,notes,created_at,author,author_id) VALUES(?,?,?,?,?,?,?)',
+          id,destination,JSON.stringify(items),clean(data.notes,500),new Date().toISOString(),user.name,user.id);
+        return true;
+      });
+      return json({id},created?201:200);
     }
     if (path.startsWith('/api/kitchen/') && method==='PATCH') {
       if (!manager(user)&&user.role!=='cocina') fail('Sin permiso.',403);
@@ -358,6 +382,7 @@ const app = createServer(async (req,res) => {
       if (!manager(user)) fail('Sin permiso.',403);
       if (method==='GET') {
         const row=one('SELECT version,body FROM reception WHERE id=1');
+        if (new URL(req.url,'http://localhost').searchParams.get('since')===String(row.version)) return json({version:row.version});
         return json({version:row.version,data:JSON.parse(row.body)});
       }
       if (method==='PUT') {
@@ -367,7 +392,9 @@ const app = createServer(async (req,res) => {
           const current=one('SELECT version,body FROM reception WHERE id=1');
           if (importOnly&&current.version!==0) fail('Ya existen datos compartidos. Conservá ambos respaldos y revisalos antes de importar.',409);
           if (version!==current.version) fail('Otro turno guardó cambios. Recargá antes de volver a guardar.',409);
-          validateOccupancy(data.stays,JSON.parse(current.body).stays);
+          const previous=JSON.parse(current.body);
+          data.blocks??=previous.blocks??[];
+          validateOccupancy(data.stays,previous.stays,data.blocks);
           exec('UPDATE reception SET body=?,version=version+1 WHERE id=1',JSON.stringify(data));
           return {version:version+1};
         }));
@@ -387,15 +414,20 @@ const app = createServer(async (req,res) => {
     else res.end();
   }
 });
-function validateOccupancy(stays,previous) {
+const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const overlaps=(a,b)=>a.room===b.room&&a.from<b.to&&b.from<a.to;
+function validateOccupancy(stays,previous,blocks) {
   const active=stay=>['Pendiente','Confirmada','En estadía'].includes(stay.status);
   const existing=new Map(previous.filter(active).map(stay=>[stay.id,stay]));
   const booked=stays.filter(active);
   if (new Set(stays.map(stay=>stay.id)).size!==stays.length) fail('Hay reservas con identificadores duplicados.');
+  for (const block of blocks) {
+    if (booked.some(stay=>overlaps(block,stay))) fail('La habitación '+block.room+' tiene una reserva en esas fechas y no se puede bloquear.',409);
+    if (blocks.some(other=>other.id!==block.id&&overlaps(block,other))) fail('La habitación '+block.room+' ya tiene un bloqueo en esas fechas.',409);
+  }
   for (const stay of booked) {
     const old=existing.get(stay.id);
     if (old&&old.room===stay.room&&old.from===stay.from&&old.to===stay.to) continue;
-    const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
     if (!validDate(stay.from)||!validDate(stay.to)||stay.from>=stay.to) fail('Ingresá fechas válidas de entrada y salida.');
     const conflict=booked.some(other=>other.id!==stay.id&&other.room===stay.room&&stay.from<other.to&&other.from<stay.to);
     if (conflict) fail('La habitación '+stay.room+' ya tiene una reserva en esas fechas. Elegí otra habitación o cambiá las fechas.',409);
@@ -403,6 +435,8 @@ function validateOccupancy(stays,previous) {
 }
 function validateReception(d) {
   if (d?.version!==1 || !d.capacities || Array.isArray(d.capacities) || typeof d.capacities!=='object' || !['stays','sales','moves','closures'].every(k=>Array.isArray(d[k]))) fail('El respaldo de recepción no tiene el formato esperado.');
+  const blocks=d.blocks??[];
+  if (!Array.isArray(blocks)||blocks.some(b=>!b||typeof b.id!=='string'||!Number.isInteger(b.room)||b.room<1||b.room>20||!validDate(b.from)||!validDate(b.to)||b.from>=b.to||!clean(b.reason)||b.reason.length>500)||new Set(blocks.map(b=>b.id)).size!==blocks.length) fail('Revisá los datos de los bloqueos por reparación.');
   const validRow=r=>r && Number.isSafeInteger(r.amount)&&typeof r.date==='string';
   if (!d.stays.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&typeof s.status==='string'&&typeof s.from==='string'&&typeof s.to==='string'&&Number.isInteger(s.room)&&s.room>=1&&s.room<=20&&['rate','extra','discount'].every(k=>Number.isSafeInteger(s[k]))&&['payments','charges'].every(k=>Array.isArray(s[k])&&s[k].every(validRow))) || !d.sales.every(validRow) || !d.moves.every(validRow) || !d.closures.every(c=>c&&typeof c.date==='string'&&['opening','count','expected'].every(k=>Number.isSafeInteger(c[k])))) fail('El archivo contiene registros inválidos.');
 }

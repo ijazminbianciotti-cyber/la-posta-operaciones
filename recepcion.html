@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=13">
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=14">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
 
@@ -51,7 +51,7 @@ header { background: #173e32; padding-block: 18px; }
 .reservation-details summary { cursor: pointer; font-weight: 650; }
 .reservation-details[open] summary { margin-bottom: 12px; }
 </style></head>
-<body class="reception-shell"><header><div class="reception-hero"><div><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1></div><a class="back-link" href="/">Volver a Mis tareas</a></div><div class="section-navigation"><button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav">☰ Menú</button><nav aria-label="Secciones de recepción" id="nav" class="sidebar-nav"></nav></div></header><main><div id="notice" role="status"></div><div id="view" aria-busy="true"><p>Cargando recepción…</p></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
+<body class="reception-shell"><header><div class="reception-hero"><div><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1></div><a class="back-link" href="/">← Operaciones</a></div><div class="section-navigation"><button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav">☰ Menú</button><nav aria-label="Secciones de recepción" id="nav" class="sidebar-nav"></nav></div></header><main><div id="notice" role="status"></div><div id="view" aria-busy="true"><p>Cargando recepción…</p></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
 <script>
 'use strict';
 const key = 'posta-recepcion-v1';
@@ -62,7 +62,8 @@ const menuToggle=document.getElementById('menu-toggle');
 menuToggle.addEventListener('click',()=>{
   menuToggle.setAttribute('aria-expanded',String(menuToggle.getAttribute('aria-expanded')!=='true'));
 });
-const sections = ['Calendario','Habitaciones','Reservas','Restaurante','Caja','Historial','Configuración'];
+const sectionIcons={Calendario:'📅',Habitaciones:'🚪',Reservas:'🛎️',Restaurante:'🍽️',Caja:'💵',Historial:'🕘',Configuración:'⚙️'};
+const sections=Object.keys(sectionIcons);
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = cents => (cents / 100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
@@ -78,7 +79,8 @@ function total(stay) {
 }
 function balance(stay) { return total(stay)-sum(stay.payments); }
 function free(room,from,to,except) {
-  return !db.stays.some(s => active(s) && s.id !== except && s.room === room && from < s.to && to > s.from);
+  return !db.stays.some(s => active(s) && s.id !== except && s.room === room && from < s.to && to > s.from)
+    && !(db.blocks??[]).some(b=>b.room===room&&from<b.to&&to>b.from);
 }
 const empty = () => ({version:1,stays:[],sales:[],moves:[],closures:[],capacities:{}});
 let db = empty(), blocked = false;
@@ -86,10 +88,10 @@ let page = 'Calendario', focusDate = today(), cashDate = today(), query = '';
 let dataVersion = 0;
 let calendarFilter = '';
 let saving = false;
-async function reception(method='GET',body) {
+async function reception(method='GET',body,since) {
   let res, result;
   try {
-    res=await fetch('/api/reception',{method,signal:AbortSignal.timeout(method==='GET'?12000:25000),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    res=await fetch('/api/reception'+(since===undefined?'':'?since='+since),{method,signal:AbortSignal.timeout(method==='GET'?12000:25000),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     result=await res.json();
   } catch {
     throw Error(method==='GET'?'No pudimos cargar Recepción. Revisá la conexión y recargá la página.':'No pudimos confirmar el guardado. Revisá si quedó registrado antes de repetirlo.');
@@ -128,7 +130,7 @@ const dayField = (label,name,value=today()) => input(label,name,value,'type="dat
 const table = (heads,rows,emptyText) => rows.length ? '<div class="table"><table><thead><tr>'+heads.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' : '<p class="muted">'+esc(emptyText)+'</p>';
 function metrics(items) {return '<div class="metrics">'+items.map(([label,v])=>'<div><small>'+esc(label)+'</small><br><strong>'+money(v)+'</strong></div>').join('')+'</div>';}
 function render() {
-  $('nav').innerHTML=sections.map(s=>'<button type="button" data-action="page" data-value="'+s+'" data-section="'+s+'" aria-current="'+(s===page)+'">'+s+'</button>').join('');
+  $('nav').innerHTML=sections.map(s=>'<button type="button" data-action="page" data-value="'+s+'" data-section="'+s+'" aria-current="'+(s===page)+'">'+sectionIcons[s]+' '+s+'</button>').join('');
   const views={Calendario:calendarView,Habitaciones:roomView,Reservas:()=>listView(false),Restaurante:restaurantView,Caja:cashView,Historial:()=>listView(true),Configuración:settingsView};
   $('view').innerHTML=views[page]();
 
@@ -160,25 +162,54 @@ function calendarView() {
   const columns=days.map(date=>'<th scope="col">'+esc(weekday.format(new Date(date+'T00:00:00Z')))+'</th>').join('');
   const rows=rooms.map(room=>'<tr><th scope="row">Hab. '+room+'</th>'+days.map(date=>{
     const stay=bookings.get(room).find(s=>s.from<=date&&date<s.to);
-    const control=stay
+    const block=(db.blocks??[]).find(b=>b.room===room&&b.from<=date&&date<b.to);
+    const control=block?'<button type="button" class="calendar-slot repair-block" data-action="block-detail" data-value="'+esc(block.id)+'"><strong>🛠️ Bloqueada</strong><small>Reparación</small></button>':stay
       ? '<button type="button" class="calendar-slot '+(stay.status==='En estadía'?'occupied':'reserved')+'" data-action="reservation-preview" data-value="'+esc(stay.id)+'"><strong>'+esc(stay.name)+'</strong><small>'+esc(stay.status)+'</small></button>'
       : '<button type="button" class="calendar-slot available" data-action="calendar-new" data-value="'+room+'|'+date+'" aria-label="Reservar habitación '+room+' el '+dateText(date)+'">Libre</button>';
     return '<td>'+control+'</td>';
   }).join('')+'</tr>').join('');
-  return '<div class="bar"><h2>Calendario de reservas</h2>'+btn('Nueva reserva','new','',true)+'</div>'
+  return '<div class="bar"><h2>Calendario de reservas</h2>'+'<div class="actions">'+btn('Bloquear por reparación','block-new')+btn('Nueva reserva','new','',true)+'</div></div>'
     +'<div class="bar calendar-controls"><div class="actions">'+btn('← Semana anterior','calendar-shift','-7')+btn('Hoy','calendar-today')+btn('Semana siguiente →','calendar-shift','7')+'</div>'
     +'<label>Desde<input id="focusDate" type="date" value="'+esc(focusDate)+'"></label></div>'
     +calendarDaySummary(focusDate)
     +'<p>Tocá una reserva para verla o un día libre para cargar una nueva. En el celular, deslizá la tabla para ver los demás días.</p>'
-    +'<div class="calendar-legend"><span class="available">Libre</span><span class="reserved">Pendiente o confirmada</span><span class="occupied">En estadía</span></div>'
+    +'<div class="calendar-legend"><span class="available">Libre</span><span class="reserved">Pendiente o confirmada</span><span class="occupied">En estadía</span><span class="repair-block">Bloqueo por reparación</span></div>'
     +'<div class="table calendar-scroll" tabindex="0" aria-label="Ocupación de las 20 habitaciones"><table class="calendar"><thead><tr><th scope="col">Habitación</th>'+columns+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 function roomView() {
   const cards=rooms.map(room=>{
-    const stay=db.stays.find(s=>s.room===room && active(s) && s.from<=focusDate && focusDate<s.to);
-    return '<button type="button" class="card '+(stay?(stay.status==='En estadía'?'occupied':'reserved'):'')+'" data-action="'+(stay?'detail':'new')+'" data-value="'+esc(stay?.id ?? room)+'"><small>Habitación '+room+'</small><strong>'+esc(stay?.name || 'Disponible')+'</strong>'+(stay?'<small>'+esc(stay.status)+' · '+dateText(stay.from)+' al '+esc(dateText(stay.to))+'</small><small>Total '+money(total(stay))+'<br>Abonado '+money(sum(stay.payments))+'<br>Pendiente '+money(balance(stay))+'</small>':'<small>Crear reserva</small>')+'</button>';
+    const stay=db.stays.find(s=>s.room===room&&active(s)&&s.from<=focusDate&&focusDate<s.to);
+    const block=(db.blocks??[]).find(b=>b.room===room&&b.from<=focusDate&&focusDate<b.to);
+    const status=block?'En reparación':stay?.status||'Disponible';
+    const style=block?'repair-block':stay?(stay.status==='En estadía'?'occupied':'reserved'):'available';
+    return '<article class="card reception-room"><h3>🚪 Habitación '+room+'</h3><span class="booking-status '+style+'">'+esc(status)+'</span>'+
+      (stay?'<p>'+esc(stay.name)+'</p>'+btn('Ver reserva','reservation-preview',stay.id):
+        block?'<p>'+esc(block.reason)+'</p>'+btn('Ver bloqueo','block-detail',block.id):
+        '<div class="actions">'+btn('Reservar','new',room)+btn('Bloquear','block-new',room)+'</div>')+'</article>';
   });
-  return '<div class="bar"><h2>Habitaciones</h2><div class="actions"><label>Fecha de ocupación<input id="focusDate" type="date" value="'+focusDate+'"></label>'+btn('Nueva reserva','new','',true)+'</div></div><div class="grid">'+cards.join('')+'</div>';
+  return '<div class="bar"><h2>Habitaciones</h2><label>Fecha de ocupación<input id="focusDate" type="date" value="'+esc(focusDate)+'"></label></div><div class="grid">'+cards.join('')+'</div>';
+}
+function blockForm(room) {
+  dialog('🛠️ Bloquear por reparación',form(
+    select('Habitación','room',rooms.map(r=>[r,'Habitación '+r]),room||1)+
+    dayField('Desde','from',focusDate)+dayField('Disponible desde','to',shiftDate(focusDate,1))+
+    '<label class="wide">Motivo<input name="reason" maxlength="500" required placeholder="Ej. Reparar pérdida en el baño"></label>',
+    'Guardar bloqueo'),async data=>{
+    const reason=data.reason.trim();
+    if (!reason||data.from>=data.to) throw Error('Ingresá un motivo y una fecha de liberación posterior al inicio.');
+    const block={id:uid(),room:Number(data.room),from:data.from,to:data.to,reason};
+    await save(next=>{next.blocks=[...(next.blocks??[]),block];});
+    focusDate=block.from;
+    $('modal').close();
+    render();
+  });
+}
+function blockDetail(id) {
+  const block=(db.blocks??[]).find(item=>item.id===id);
+  if (!block) return;
+  dialog('🛠️ Habitación '+block.room+' bloqueada',
+    '<p>'+esc(block.reason)+'</p><p>Desde '+dateText(block.from)+' · Disponible desde '+dateText(block.to)+'</p>'+
+    btn('Levantar bloqueo','block-remove',id)+'<p role="alert"></p>');
 }
 function listView(history) {
   const stays=db.stays.filter(s=>active(s)!==history).sort((a,b)=>history?b.to.localeCompare(a.to):a.from.localeCompare(b.from));
@@ -197,7 +228,7 @@ function stayRows(stays,term) {
 function restaurantView() {
   const sales=db.sales.slice().reverse();
   const charges=db.stays.flatMap(s=>s.charges.map(c=>({...c,room:s.room}))).sort((a,b)=>b.date.localeCompare(a.date));
-  return '<div class="restaurant-heading"><img src="/fotos/Restaurante.webp" alt="Almuerzo en Bar Barroco" loading="lazy"></div><div class="bar"><h2>Restaurante</h2><div class="actions"><a class="button" href="/#cocina">Abrir pedidos de Cocina</a>'+btn('Cargar a habitación','charge','',true)+btn('Venta al público','sale')+'</div></div><section class="panel"><h3>Consumos de huéspedes</h3>'+table(['Fecha','Habitación','Detalle','Importe'],charges.map(c=>[dateText(c.date),c.room,esc(c.description),money(c.amount)]),'Todavía no hay consumos.')+'</section><section class="panel"><h3>Ventas al público</h3>'+table(['Fecha','Detalle','Medio de pago','Importe'],sales.map(s=>[dateText(s.date),esc(s.description),esc(s.method),money(s.amount)]),'Todavía no hay ventas.')+'</section>';
+  return '<div class="restaurant-heading"><img src="/fotos/Restaurante.webp" alt="Almuerzo en Bar Barroco" loading="lazy"></div><div class="bar"><h2>Restaurante</h2><div class="actions"><a class="button" href="/#cocina">Abrir pedidos de Cocina</a>'+btn('Cargar a habitación','charge','',true)+btn('Venta al público','sale')+'</div></div><section class="panel"><h3>Consumos de huéspedes</h3>'+table(['Fecha','Habitación','Detalle','Importe'],charges.map(c=>[dateText(c.date),c.room,esc(c.description)+(c.source==='Cocina'?' <span class="booking-status">Cocina</span>':''),money(c.amount)]),'Todavía no hay consumos.')+'</section><section class="panel"><h3>Ventas al público</h3>'+table(['Fecha','Detalle','Medio de pago','Importe'],sales.map(s=>[dateText(s.date),esc(s.description),esc(s.method),money(s.amount)]),'Todavía no hay ventas.')+'</section>';
 }
 function ledger(date) {
   const paid=db.stays.flatMap(s=>s.payments.map(p=>({...p,description:'Cobro · Hab. '+s.room+' · '+s.name})));
@@ -255,7 +286,7 @@ function reservation(room,stay,arrivalDate=focusDate) {
       const r=Number(data.room), guests=Number(data.adults)+Number(data.children)+Number(data.babies);
       if (!data.name.trim()) throw Error('Ingresá el nombre del huésped.');
       if (n<=0) throw Error('La salida debe ser posterior a la entrada.');
-      if (!free(r,data.from,data.to,s.id)) throw Error('La habitación ya está reservada para esas fechas.');
+      if (!free(r,data.from,data.to,s.id)) throw Error('La habitación ya está reservada o bloqueada para esas fechas.');
       if (db.capacities[r] && guests>db.capacities[r]) throw Error('La cantidad de huéspedes supera la capacidad configurada.');
       const {deposit,method,paidDate,...fields}=data;
       const next={...fields,id:s.id||uid(),name:data.name.trim(),room:r,rate:cents(data.rate),discount:cents(data.discount),extra:cents(data.extra),payments:s.payments||[],charges:s.charges||[]};
@@ -280,7 +311,7 @@ function reservation(room,stay,arrivalDate=focusDate) {
       const r=Number(opt.value);
       const unavailable=!free(r,from.value,to.value,s.id);
       const tooSmall=db.capacities[r] && count>db.capacities[r];
-      opt.textContent=roomOptions[r-1][1]+(unavailable?' · reservada':tooSmall?' · capacidad insuficiente':'');
+      opt.textContent=roomOptions[r-1][1]+(unavailable?' · no disponible':tooSmall?' · capacidad insuficiente':'');
     }
   };
   f.addEventListener('input',updateOptions);
@@ -303,7 +334,7 @@ function detail(id) {
     '<p>'+[s.phone,s.email,s.document && 'Documento '+s.document,s.arrival && 'Llegada '+s.arrival].filter(Boolean).map(esc).join(' · ')+'</p>'+
     (s.notes?'<p><strong>Notas de atención</strong><br>'+esc(s.notes).replace(/\n/g,'<br>')+'</p>':'')+
     '<section class="panel"><h3>Pagos</h3>'+table(['Fecha','Medio','Importe'],s.payments.map(p=>[dateText(p.date),esc(p.method),money(p.amount)]),'Sin pagos registrados.')+'</section>'+
-    '<section class="panel"><h3>Consumos</h3>'+table(['Fecha','Detalle','Importe'],s.charges.map(c=>[dateText(c.date),esc(c.description),money(c.amount)]),'Sin consumos registrados.')+'</section>'+
+    '<section class="panel"><h3>Consumos</h3>'+table(['Fecha','Detalle','Importe'],s.charges.map(c=>[dateText(c.date),esc(c.description)+(c.source==='Cocina'?' <span class="booking-status">Cocina</span>':''),money(c.amount)]),'Sin consumos registrados.')+'</section>'+
     (active(s)?'<div class="actions">'+btn('Editar reserva','edit',id)+btn('Registrar pago','pay',id,true)+(s.status==='En estadía'?btn('Agregar consumo','charge',id)+btn('Finalizar estadía','finish',id):btn('Marcar ingreso','checkin',id)+btn('Cancelar reserva','cancel',id))+'</div><p role="alert"></p>':''));
 }
 function transaction(action,id) {
@@ -367,6 +398,12 @@ document.addEventListener('click',async event=>{
           }
         }
         break;
+      case 'block-new': blockForm(Number(value));break;
+      case 'block-detail': blockDetail(value);break;
+      case 'block-remove':
+        if (!confirm('¿Volver a habilitar la habitación para reservarla?')) break;
+        await save(next=>{next.blocks=(next.blocks??[]).filter(b=>b.id!==value);});
+        $('modal').close();render();break;
       case 'new': reservation(Number(value));break;
       case 'calendar-new': {
         const [room,date]=value.split('|');
@@ -427,11 +464,35 @@ async function init() {
   try {
     const result=await reception();
     db=result.data;dataVersion=result.version;render();
+    const room=Number(new URLSearchParams(location.search).get('bloquear'));
+    if (rooms.includes(room)) {
+      history.replaceState(null,'',location.pathname);
+      blockForm(room);
+    }
+    setTimeout(pollReception,7000);
   } catch(error) {
     blocked=true;
     $('view').textContent='Recepción no pudo cargar los datos. Volvé a Mis tareas e intentá abrirla otra vez.';
     $('notice').textContent=error.message;
   } finally { $('view').setAttribute('aria-busy','false'); }
+}
+function canRefreshReception() {
+  return !document.hidden&&!saving&&!$('modal').open&&!$('view').matches(':active')
+    &&!document.activeElement?.matches('input,select,textarea');
+}
+async function pollReception() {
+  try {
+    if (!canRefreshReception()) return;
+    const version=dataVersion;
+    const result=await reception('GET',undefined,version);
+    if (result.data&&dataVersion===version&&canRefreshReception()) {
+      db=result.data;
+      dataVersion=result.version;
+      render();
+    }
+  } catch {
+    // Retry with the current data still visible.
+  } finally {setTimeout(pollReception,7000);}
 }
 const dismissibleDialog=$('modal');
 let pointerStartedOutside=false;

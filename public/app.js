@@ -10,8 +10,9 @@ const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza
 let user, tasks=[], workers=[], today='', page='mine', filter={}, rooms=[];
 let taskFilter='all';
 let staffProfiles=[], kitchenOrders=[], knownOrders=null;
-const kitchenButton=$('kitchen-counter');
+let pendingKitchen=0;
 const hasKitchen=()=>canManage()||user?.role==='cocina';
+const sectionIcons={mine:'📌',kitchen:'🍔',cleaning:'🧹',maintenance:'🛠️',history:'🕘',rooms:'🚪',profiles:'⚙️',users:'👥'};
 const areaPages={limpieza:'cleaning',mantenimiento:'maintenance'};
 const kitchenStates=['Nuevo','En preparación','Listo'];
 async function refreshKitchen() {
@@ -23,12 +24,11 @@ async function refreshKitchen() {
   }
   knownOrders=new Set(orders.map(o=>o.id));
   kitchenOrders=orders;
-  kitchenButton.textContent=newOrders.length?'Cocina ('+newOrders.length+')':'Cocina';
+  pendingKitchen=newOrders.length;
+  const tab=$('nav').querySelector('[data-section="kitchen"]');
+  if (tab) tab.textContent=kitchenTabLabel();
 }
-kitchenButton.onclick=()=>{
-  page='kitchen';setMenu(false);render();
-  if (!$('modal').open) window.scrollTo({top:0});
-};
+const kitchenTabLabel=()=>pendingKitchen?'🍔 Cocina ('+pendingKitchen+')':'🍔 Cocina';
 const canManage = () => ['admin','recepcion'].includes(user?.role);
 const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
 const title = t => roomName(t.room)+(t.kind==='limpieza'?(t.bed?' · Cama '+t.bed:' · Limpieza'):' · Reparación');
@@ -58,7 +58,7 @@ const bell=$('notification-button');
 async function refreshAlerts() {
   notifications=await api('alerts');
   const unread=notifications.filter(n=>!n.seen).length;
-  bell.textContent=unread?'Notificaciones ('+unread+')':'Notificaciones';
+  bell.textContent=unread?'🔔 Notificaciones ('+unread+')':'🔔 Notificaciones';
   const newest=notifications[0];
   if (newest&&lastAlert!==null&&newest.id>lastAlert) notify(newest.message);
   lastAlert=Math.max(lastAlert||0,newest?.id||0);
@@ -107,7 +107,7 @@ async function refresh(background=false) {
   finally { refreshPending=null; }
 }
 async function loadUpdates(background) {
-  if (background&&canManage()&&(page==='profiles'||page==='board')) staffProfiles=await api('staff-profiles');
+  if (background&&canManage()&&page==='profiles') staffProfiles=await api('staff-profiles');
   if (background&&page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
   if (user.role==='cocina') {
     await refreshKitchen();
@@ -129,7 +129,7 @@ async function enter(account) {
     ...(canManage()?[api('users').then(value=>{workers=value;}),api('staff-profiles').then(value=>{staffProfiles=value;})]:[]),
     ...(user.role==='admin'?[api('invites').then(value=>{invitations=value;})]:[])
   ]);
-  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=user.role==='cocina';kitchenButton.hidden=!hasKitchen();$('invite').hidden=true;
+  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=user.role==='cocina';$('invite').hidden=true;
   await refresh();
 }
 $('sign-in').onsubmit=async event=>{
@@ -155,9 +155,9 @@ function personOptions(kind, selected='') {
 function render() {
   renderedState=viewState();
   const nav=$('nav');
-  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
+  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),...(canManage()?[['history','Historial de tareas'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
-    const b=action(label,()=>{
+    const b=action(value==='kitchen'?kitchenTabLabel():sectionIcons[value]+' '+label,()=>{
       setMenu(false);
       if (page===value) return;
       page=value; filter={}; taskFilter='all'; render();
@@ -172,10 +172,10 @@ function render() {
   }));
   if (canManage()) {
     const link=document.createElement('a');
-    link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='Recepción y caja';nav.append(link);
+    link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='📋 Recepción y caja';nav.append(link);
   }
   const list=$('list'), actions=$('actions');
-  $('heading').textContent=tabs.find(([value])=>value===page)[1];
+  $('heading').textContent=sectionIcons[page]+' '+tabs.find(([value])=>value===page)[1];
   $('page-intro').classList.toggle('with-photo',page==='mine');
   $('summary').hidden=page!=='mine';
   $('task-progress').hidden=true;
@@ -190,6 +190,8 @@ function render() {
     return;
   }
   if (page==='rooms') {
+    $('summary').hidden=false;
+    $('summary').textContent='Camas, fotos de las puertas y acceso a bloqueos por reparación.';
     for (let number=1;number<=20;number++) {
       const current=rooms.find(r=>r.number===number);
       const card=document.createElement('article');
@@ -198,13 +200,18 @@ function render() {
         ? `<img src="/api/photos/${esc(current.doorPhoto)}" alt="Puerta de la habitación ${number}" loading="lazy" decoding="async">`
         : '<span class="door-outline" aria-hidden="true"></span>';
       card.innerHTML=`<div class="room-door${current?.doorPhoto?' has-door-photo':''}">${door}<h2>Habitación <strong>${number}</strong></h2></div><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
-      card.append(action('Configurar habitación',()=>{
+      card.append(action('Editar ficha',()=>{
         modal('Habitación '+number,'<form><label>Camas separadas por comas<input name="beds" placeholder="A, B, C" value="'+esc(current?.beds.join(', '))+'"></label><label>Foto de la puerta con su número<input type="file" name="doorPhoto" accept="image/*"></label><button class="primary">Guardar habitación</button></form>');
         bindForm(async data=>{
           await api('rooms/'+number,'PUT',{beds:data.beds.split(','),doorPhoto:await photoData(data.doorPhoto)});
           rooms=await api('rooms');
         });
       }));
+      const block=document.createElement('a');
+      block.className='button';
+      block.href='/recepcion?bloquear='+number;
+      block.textContent='Bloquear por reparación';
+      card.append(block);
       list.append(card);
     }
     return;
@@ -261,7 +268,6 @@ function render() {
     return;
   }
   actions.append(action('Reportar problema',()=>taskForm('reparacion')));
-  if (canManage()) actions.prepend(action('Asignar limpieza',()=>taskForm('limpieza'),true));
   let items=tasks.filter(t=>page==='mine'?(t.assignee===user.id || t.creator===user.id && !t.assignee) && (t.status!=='Hecho'||t.date===today):page==='history'?t.status==='Hecho':true);
   if (page==='mine') {
     const done=items.filter(t=>t.status==='Hecho').length;
@@ -305,21 +311,12 @@ function render() {
     empty.className='empty-state';
     const mine=page==='mine';
     const lead=mine?(taskFilter==='all'?'Todavía no tenés tareas asignadas':'No hay tareas en este estado'):page==='history'?'Todavía no hay tareas finalizadas':'No se encontraron tareas';
-    const detail=mine&&taskFilter!=='all'?'Elegí otro estado o tocá Mostrar todas.':mine?(canManage()?'En el tablero podés ver lo que tiene asignado el equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros o volvé al tablero.';
+    const detail=mine&&taskFilter!=='all'?'Elegí otro estado o tocá Mostrar todas.':mine?(canManage()?'Abrí Limpieza o Mantenimiento para ver las tareas del equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros.';
     empty.innerHTML=`<h2>${lead}</h2><p>${detail}</p>`;
-    if (mine&&canManage()) empty.append(action('Ver tablero del equipo',()=>{page='board';filter={};render();}));
     list.append(empty);
     return;
   }
-  if (page==='board') {
-    for (const status of states) {
-      const group=document.createElement('section');
-      group.className='group';
-      group.dataset.state=status;
-      const heading=document.createElement('h2'); heading.textContent=status+' · '+items.filter(t=>t.status===status).length;group.append(heading);
-      group.append(...items.filter(t=>t.status===status).map(task=>cardFor(task)));list.append(group);
-    }
-  } else list.append(...items.map(task=>cardFor(task)));
+  list.append(...items.map(task=>cardFor(task)));
 }
 function renderKitchen(actions,list) {
   $('summary').hidden=false;
@@ -354,10 +351,31 @@ function renderKitchen(actions,list) {
     list.append(group);
   }
 }
-function kitchenForm() {
+async function kitchenForm() {
   const id=crypto.randomUUID();
-  modal('Nuevo pedido','<form><label>Mesa, habitación o mostrador<input name="destination" placeholder="Ej. Mesa 4" maxlength="80" required></label><label>Platos y cantidades, uno por renglón<textarea name="items" placeholder="2 milanesas con papas" maxlength="4900" rows="4" required></textarea></label><label>Notas para Cocina<textarea name="notes" placeholder="Ej. Una sin sal" maxlength="500"></textarea></label><button class="primary">Cargar pedido</button></form>');
-  bindForm(data=>api('kitchen','POST',{id,destination:data.destination,items:data.items.split(/\r?\n/),notes:data.notes}));
+  try {
+    const occupied=await api('kitchen-rooms');
+    const options=occupied.map(stay=>`<option value="${esc(stay.id)}">Habitación ${esc(stay.room)}</option>`).join('');
+    modal('Nuevo pedido',`<form><label>Cargar a una habitación<select name="stayId"><option value="">Sin cargo a habitación</option>${options}</select></label>
+      <label id="order-destination">Mesa, habitación o mostrador<input name="destination" placeholder="Ej. Mesa 4" maxlength="80" required></label>
+      <label id="order-amount" hidden>Importe total del pedido<input name="amount" type="number" min="0.01" max="999999999.99" step="0.01"></label>
+      <label>Platos y cantidades, uno por renglón<textarea name="items" placeholder="2 milanesas con papas" maxlength="4900" rows="4" required></textarea></label>
+      <label>Notas para Cocina<textarea name="notes" placeholder="Ej. Una sin sal" maxlength="500"></textarea></label>
+      <button class="primary">Cargar pedido</button></form>`);
+    const fields=$('form-area').querySelector('form').elements;
+    fields.stayId.onchange=()=>{
+      const charge=Boolean(fields.stayId.value);
+      $('order-destination').hidden=charge;
+      $('order-amount').hidden=!charge;
+      fields.destination.required=!charge;
+      fields.amount.required=charge;
+    };
+    bindForm(data=>{
+      const stay=occupied.find(item=>item.id===data.stayId);
+      return api('kitchen','POST',{id,stayId:data.stayId,amount:stay?Math.round(Number(data.amount)*100):undefined,
+        destination:stay?'Habitación '+stay.room:data.destination,items:data.items.split(/\r?\n/),notes:data.notes});
+    });
+  } catch(error){notify(error.message);}
 }
 function renderArea(actions,list,cleaning) {
   $('summary').hidden=false;

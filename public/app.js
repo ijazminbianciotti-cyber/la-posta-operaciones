@@ -105,11 +105,6 @@ $('logout').onclick=async ()=>{
   try {await api('logout','POST');location.reload();}
   catch(error) {notify(error.message);}
 };
-const photoFor = room => {
-  const assigned=rooms.find(r=>String(r.number)===room)?.photo;
-  if (assigned) return '/api/photos/'+assigned;
-  return /^\d+$/.test(room)?'/fotos/habitacion.webp':room==='Pileta'?'/fotos/Pileta.webp':room==='Bar Barroco'?'/fotos/Bar.webp':'/fotos/Patio-y-jardin.webp';
-};
 function personOptions(kind, selected='') {
   const role=kind==='limpieza'?'limpieza':'mantenimiento';
   const option=(person,label)=>`<option value="${esc(person.id)}" ${person.id===selected?'selected':''}>${esc(label)}</option>`;
@@ -161,12 +156,15 @@ function render() {
     for (let number=1;number<=20;number++) {
       const current=rooms.find(r=>r.number===number);
       const card=document.createElement('article');
-      card.className='card';
-      card.innerHTML=`<img src="${photoFor(String(number))}" alt="${current?.photo?'Foto de la habitación':'Habitación de referencia'}" loading="lazy" decoding="async"><h2>Habitación ${number}</h2><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
+      card.className='card room-card';
+      const door=current?.doorPhoto
+        ? `<img src="/api/photos/${esc(current.doorPhoto)}" alt="Puerta de la habitación ${number}" loading="lazy" decoding="async">`
+        : '<span class="door-outline" aria-hidden="true"></span>';
+      card.innerHTML=`<div class="room-door${current?.doorPhoto?' has-door-photo':''}">${door}<h2>Habitación <strong>${number}</strong></h2></div><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
       card.append(action('Configurar habitación',()=>{
-        modal('Habitación '+number,'<form><label>Camas separadas por comas<input name="beds" placeholder="A, B, C" value="'+esc(current?.beds.join(', '))+'"></label>'+photoField()+'<button class="primary">Guardar habitación</button></form>');
+        modal('Habitación '+number,'<form><label>Camas separadas por comas<input name="beds" placeholder="A, B, C" value="'+esc(current?.beds.join(', '))+'"></label><label>Foto de la puerta con su número<input type="file" name="doorPhoto" accept="image/*"></label><button class="primary">Guardar habitación</button></form>');
         bindForm(async data=>{
-          await api('rooms/'+number,'PUT',{beds:data.beds.split(','),photo:await photoData(data.photo)});
+          await api('rooms/'+number,'PUT',{beds:data.beds.split(','),doorPhoto:await photoData(data.doorPhoto)});
           rooms=await api('rooms');
         });
       }));
@@ -282,9 +280,9 @@ function render() {
       group.className='group';
       group.dataset.state=status;
       const heading=document.createElement('h2'); heading.textContent=status+' · '+items.filter(t=>t.status===status).length;group.append(heading);
-      group.append(...items.filter(t=>t.status===status).map(cardFor));list.append(group);
+      group.append(...items.filter(t=>t.status===status).map(task=>cardFor(task)));list.append(group);
     }
-  } else list.append(...items.map(cardFor));
+  } else list.append(...items.map(task=>cardFor(task)));
 }
 function renderKitchen(actions,list) {
   $('summary').hidden=false;
@@ -365,14 +363,7 @@ function cardFor(t,area=false) {
   const card=document.createElement('article');
   card.className='card task-card';
   const [done,total]=t.progress;
-  const proof=t.after||t.before;
-  const roomPhoto=rooms.find(r=>String(r.number)===t.room)?.photo;
-  const photo=proof?'/api/photos/'+proof
-    :t.kind==='limpieza'&&roomPhoto?'/api/photos/'+roomPhoto
-    :t.kind==='limpieza'?'/fotos/habitacion.webp'
-    :t.room==='Bar Barroco'?'/fotos/Restaurante.webp':'';
-  const image=photo?`<img src="${esc(photo)}" alt="${proof?'Evidencia de la tarea':roomPhoto&&t.kind==='limpieza'?'Foto de la habitación':t.kind==='limpieza'?'Cama de referencia':'Bar Barroco'}" loading="lazy" decoding="async">`:'';
-  card.innerHTML=`${image}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.innerHTML=`<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
   card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),!area));
   return card;
 }
@@ -443,11 +434,13 @@ function taskForm(kind, related) {
   bindForm(async data=>api('tasks','POST',{...data,id,kind,linked:related?.id,urgent:data.urgent==='on',photo:await photoData(data.photo)}));
 }
 function showTask(t) {
+  const doorPhoto=rooms.find(r=>String(r.number)===t.room)?.doorPhoto;
   const mayAct=canManage()||t.assignee===user.id;
   const open=states.slice(0,2).includes(t.status);
   modal(title(t),`<p>${esc(t.status)} · ${esc(t.assigneeName||'Sin asignar')}</p>
   ${t.details?'<p>'+esc(t.details)+'</p>':''}
   ${t.kind==='limpieza'&&t.bed?'<ol><li>Retirá la ropa usada.</li><li>Cambiá sábanas y fundas.</li><li>Revisá faltantes o daños.</li></ol>':''}
+  ${!t.before&&!t.after&&doorPhoto?'<img class="photo" src="/api/photos/'+esc(doorPhoto)+'" alt="Puerta de la habitación">':''}
   ${t.before?'<img class="photo" src="/api/photos/'+esc(t.before)+'" alt="Foto del problema">':''}
   ${t.after?'<img class="photo" src="/api/photos/'+esc(t.after)+'" alt="Foto del trabajo realizado">':''}
   <div class="buttons" id="task-buttons"></div>

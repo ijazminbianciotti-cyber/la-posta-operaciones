@@ -25,6 +25,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, task TEXT, mime TEXT, bytes BLOB);
   CREATE TABLE IF NOT EXISTS rooms (number INTEGER PRIMARY KEY, beds TEXT, photo TEXT);
+  CREATE TABLE IF NOT EXISTS room_doors (number INTEGER PRIMARY KEY, photo TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS reception (id INTEGER PRIMARY KEY, version INTEGER, body TEXT);
   INSERT OR IGNORE INTO reception VALUES (1,0,'{"version":1,"stays":[],"sales":[],"moves":[],"closures":[],"capacities":{}}');
 `);
@@ -235,7 +236,7 @@ const app = createServer(async (req,res) => {
       return json({});
     }
     if (path==='/api/rooms'&&method==='GET') {
-      return json(all('SELECT number,beds,photo FROM rooms').map(r=>({...r,beds:JSON.parse(r.beds)})));
+      return json(all('SELECT rooms.number,beds,rooms.photo,room_doors.photo AS doorPhoto FROM rooms LEFT JOIN room_doors USING(number)').map(r=>({...r,beds:JSON.parse(r.beds)})));
     }
     if (path.startsWith('/api/rooms/')&&method==='PUT') {
       if (!manager(user)) fail('Sin permiso.',403);
@@ -248,6 +249,12 @@ const app = createServer(async (req,res) => {
         const image=photo(data.photo,'room:'+number)||current;
         exec('INSERT INTO rooms VALUES(?,?,?) ON CONFLICT(number) DO UPDATE SET beds=excluded.beds, photo=excluded.photo',number,JSON.stringify(beds),image);
         if (current&&image!==current) exec('DELETE FROM photos WHERE id=?',current);
+        if (data.doorPhoto) {
+          const previous=one('SELECT photo FROM room_doors WHERE number=?',number)?.photo;
+          const door=photo(data.doorPhoto,'room:'+number);
+          exec('INSERT INTO room_doors VALUES(?,?) ON CONFLICT(number) DO UPDATE SET photo=excluded.photo',number,door);
+          if (previous) exec('DELETE FROM photos WHERE id=?',previous);
+        }
       });
       return json({});
     }

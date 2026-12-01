@@ -581,3 +581,47 @@ body.operations-shell button, body.reception-shell button {
 .reservation-dates > div { background: #edf3f9; border-radius: 10px; padding: 10px 14px; }
 .reservation-dates dt { color: #466078; }
 .reservation-dates dd { margin: 3px 0 0; font-weight: 700; }
+
+#list[data-view="rooms"] {
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,160px),1fr));
+}
+.room-card .room-door {
+  display: grid;
+  position: relative;
+  place-items: center;
+  min-height: 128px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ede7dc;
+}
+.room-card .room-door img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+}
+.room-card .room-door h2 {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: #243d38;
+  color: #fff;
+  font-size: .88rem;
+}
+.room-card .has-door-photo h2 {
+  align-self: end;
+  justify-self: start;
+  margin: 8px;
+}
+.door-outline {
+  position: absolute;
+  inset: 12px calc(50% - 36px) 0;
+  border: 5px solid #736250;
+  border-bottom: 0;
+  border-radius: 36px 36px 0 0;
+  background: #ac8e6d;
+}

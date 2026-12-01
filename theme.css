@@ -1,0 +1,377 @@
+:root {
+  color-scheme: light;
+  font: 17px/1.55 system-ui, sans-serif;
+  color: #1b3025;
+  background: #edf1e5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  min-height: 64px;
+  padding: 12px max(16px, calc((100% - 1080px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #153628;
+  color: #fff;
+  font-size: .8rem;
+  letter-spacing: .1em;
+}
+main { max-width: 1120px; margin: auto; padding: 24px 20px 60px; }
+h1, h2, h3, p { margin: 0 0 12px; }
+h1 { font-family: Georgia, serif; font-size: clamp(2rem, 6vw, 3rem); }
+h2 { font-size: 1.1rem; }
+h3 { font-size: 1rem; }
+button, .button, select, input, textarea {
+  font: inherit; padding: 10px 14px; min-height: 48px;
+  border: 1px solid #a6b6a8; border-radius: 10px;
+  color: #193125; background: #fcfcf5;
+}
+button, .button { cursor: pointer; font-weight: 650; text-decoration: none; }
+button:focus-visible, .button:focus-visible { outline: 3px solid #9a5b2a; outline-offset: 2px; }
+.primary, [aria-current="page"] { background: #215b42; color: white; border-color: #215b42; }
+nav, #actions, .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+#list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px),1fr)); gap: 14px; align-items: start; }
+#list > .group { display: grid; gap: 10px; }
+.card {
+  padding: 14px; border: 1px solid #cbd6c7; border-radius: 14px;
+  background: #fffef7; overflow: hidden;
+}
+.card img { width: 100%; height: 104px; object-fit: cover; border-radius: 8px; }
+.card button { width: 100%; }
+.tag { color: #466050; font-size: .87rem; font-weight: 650; }
+.urgent { color: #922f1e; }
+progress { width: 100%; accent-color: #215b42; margin-bottom: 8px; }
+form { display: grid; gap: 9px; }
+label { display: grid; gap: 4px; font-size: .95rem; }
+input, textarea, select { width: 100%; }
+input[type="checkbox"] { width: 20px; min-height: 0; }
+.inline { display: flex; align-items: center; gap: 8px; }
+#login { width: min(100%, 410px); margin: 9vh auto; }
+dialog { width: min(calc(100% - 20px), 580px); max-height: 90dvh; border: 0; border-radius: 16px; padding: 20px; color: inherit; }
+dialog::backdrop { background: #112c23b3; }
+#close { margin-bottom: 14px; }
+.photo { max-width: 100%; max-height: 250px; object-fit: contain; }
+#notice { position: sticky; bottom: 12px; margin-top: 12px; }
+#notice:not(:empty) { padding: 10px 14px; background: #e1eedf; border-radius: 10px; }
+#error { color: #922f1e; margin-top: 12px; }
+[hidden] { display: none !important; }
+
+.brand {
+  color: inherit;
+  font: 600 1.2rem Georgia, serif;
+  letter-spacing: .02em;
+  text-decoration: none;
+}
+.page-intro { margin-bottom: 18px; }
+.page-intro h1 { margin: 0; line-height: 1.1; }
+.page-intro p { margin: 12px 0 0; }
+.page-intro.with-photo {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  min-height: clamp(170px, 24vw, 260px);
+  padding: clamp(20px, 4vw, 38px);
+  border-radius: 18px;
+  color: #fff;
+  background:
+    linear-gradient(90deg, #132e22ef, #132e2255),
+    #215b42 url('/fotos/Fachada.webp') center 47% / cover no-repeat;
+}
+.task-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.task-progress div {
+  padding: 12px;
+  border: 1px solid #cbd6c7;
+  border-radius: 12px;
+  background: #fffef7;
+}
+.task-progress strong, .task-progress span { display: block; }
+.task-progress strong { font-size: 1.45rem; line-height: 1.2; }
+.task-progress span { font-size: .82rem; margin-top: 4px; }
+.empty-state {
+  grid-column: 1 / -1;
+  padding: 22px;
+  border: 1px solid #cbd6c7;
+  border-radius: 14px;
+  background: #fffef7;
+}
+.empty-state p { color: #466050; }
+.login-photo {
+  display: block;
+  width: 100%;
+  height: 165px;
+  border-radius: 14px;
+  object-fit: cover;
+  object-position: center 45%;
+  margin-bottom: 20px;
+}
+.card img { height: 126px; margin-bottom: 6px; }
+@media (max-width: 520px) {
+  main { padding-inline: 14px; }
+  nav > button, nav > .button { font-size: .88rem; padding-inline: 10px; }
+  #actions > button { flex: 1 1 145px; }
+  .task-progress div { padding: 9px; }
+  #login { margin: 20px auto; }
+}
+
+/* Navegación de Operaciones y Recepción */
+:root { --sidebar-width: 236px; }
+.menu-toggle { margin: 0 0 12px; }
+.sidebar-nav {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.menu-toggle[aria-expanded="false"] + .sidebar-nav { display: none; }
+.sidebar-nav > :is(button,.button) {
+  --section-color: #4b8b70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #d7e0dc;
+  border-radius: 9px;
+  background: #fff;
+  color: #243d36;
+  text-align: left;
+  font-size: .92rem;
+  font-weight: 650;
+}
+.sidebar-nav > :is(button,.button)::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: var(--section-color);
+}
+.sidebar-nav > [data-section="board"],
+.sidebar-nav > [data-section="Calendario"] { --section-color: #5385c2; }
+.sidebar-nav > [data-section="rooms"],
+.sidebar-nav > [data-section="Habitaciones"] { --section-color: #bc813d; }
+.sidebar-nav > [data-section="users"],
+.sidebar-nav > [data-section="Configuración"] { --section-color: #8b67bc; }
+.sidebar-nav > [data-section="reception"],
+.sidebar-nav > [data-section="Reservas"] { --section-color: #367e9e; }
+.sidebar-nav > [data-section="Restaurante"] { --section-color: #c26747; }
+.sidebar-nav > [data-section="Caja"] { --section-color: #398765; }
+.sidebar-nav > [data-section="history"],
+.sidebar-nav > [data-section="Historial"] { --section-color: #697e96; }
+.sidebar-nav > :is([aria-current="page"],[aria-current="true"]) {
+  background: #173e32;
+  border-color: #173e32;
+  color: #fff;
+}
+.task-progress div:nth-child(1) { background: #e7f0fc; border-color: #bdd1eb; color: #284f7f; }
+.task-progress div:nth-child(2) { background: #fff1da; border-color: #ebd0a8; color: #72481e; }
+.task-progress div:nth-child(3) { background: #e1f2e7; border-color: #b5d8c1; color: #275a41; }
+.tag[data-state] { display: inline-block; padding: 4px 9px; border-radius: 6px; background: #e7f0fc; color: #284f7f; }
+.tag[data-state="En curso"], .tag[data-state="Para revisar"] { background: #fff1da; color: #72481e; }
+.tag[data-state="Hecho"] { background: #e1f2e7; color: #275a41; }
+.tag[data-urgent="true"] { background: #fce6e1; color: #8d2c24; }
+
+@media (min-width: 860px) {
+  body:has(#workspace:not([hidden])), body.reception-shell { padding-left: var(--sidebar-width); }
+  body:has(#workspace:not([hidden])) header, .reception-shell header {
+    padding-inline: max(22px, calc((100% - 1080px) / 2));
+  }
+  .menu-toggle { display: none; }
+  .section-navigation .sidebar-nav {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-width);
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: auto;
+    padding: 24px 14px;
+    margin: 0;
+    border-right: 1px solid #d4dfd8;
+    background: #e7eee8;
+  }
+}
+@media (max-width: 859px) {
+  .reception-shell .menu-toggle { margin-top: 10px; color: #173e32; background: #fff; }
+}
+
+.header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: end; }
+.header-actions button { font-size: .85rem; }
+#invite { width: min(100%, 460px); margin: 7vh auto; }
+.notification-list { display: grid; gap: 8px; }
+.notification-list button { text-align: left; }
+.notification-list .unread { background: #e7f0fc; border-color: #9cbada; color: #204d76; }
+
+/* Tableros de turno y recepción */
+:root {
+  --canvas: #edf2f6;
+  --surface: #fff;
+  --line: #d9e3ed;
+  --navy: #172d42;
+  --action-green: #13714c;
+}
+body.operations-shell, body.reception-shell {
+  background: var(--canvas);
+  color: #20364b;
+}
+.operations-shell header, .reception-shell header {
+  background: var(--navy);
+  border-bottom: 3px solid #4ba88b;
+  color: white;
+}
+.operations-shell .section-navigation .sidebar-nav,
+.reception-shell .section-navigation .sidebar-nav {
+  background: #20364b;
+  border-color: #2d465d;
+  padding: 14px 10px;
+  border-radius: 12px;
+}
+.operations-shell .sidebar-nav > :is(button,.button),
+.reception-shell .sidebar-nav > :is(button,.button) {
+  border-color: transparent;
+  background: #29445d;
+  color: #f4f7fb;
+}
+.operations-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]),
+.reception-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]) {
+  background: #e3f5eb;
+  color: #154b36;
+}
+.operations-shell .sidebar-nav > :is(button,.button):hover,
+.reception-shell .sidebar-nav > :is(button,.button):hover { outline: 1px solid #6bb89f; }
+.operations-shell .primary, .reception-shell button.primary {
+  background: var(--action-green);
+  border-color: var(--action-green);
+  color: white;
+}
+.operations-shell .primary:hover, .reception-shell button.primary:hover { background: #0e5d3e; }
+.operations-shell .page-intro.with-photo {
+  border-radius: 12px;
+  background-image: linear-gradient(90deg,#142a40f5,#142a4060),url('/fotos/Fachada.webp');
+  background-size: cover;
+}
+.operations-shell .card, .operations-shell .empty-state, .reception-shell .panel {
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 7px #18334a0c;
+}
+#list[data-view="board"] > .group {
+  --column-accent: #5e86b9;
+  min-width: 0;
+  padding: 10px;
+  border-top: 4px solid var(--column-accent);
+  border-radius: 10px;
+  background: #e3eaf3;
+}
+#list[data-view="board"] > [data-state="En curso"] { --column-accent: #be863c; background: #f9eedc; }
+#list[data-view="board"] > [data-state="Para revisar"] { --column-accent: #8b69b7; background: #eee8f8; }
+#list[data-view="board"] > [data-state="Hecho"] { --column-accent: #4e9c76; background: #e3f1eb; }
+#list[data-view="board"] > .group > h2 { margin: 2px 2px 4px; color: #253a51; }
+.reception-shell .calendar-scroll {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.reception-shell .calendar th { background: #e0eaf5; color: #294867; }
+.reception-shell .calendar-slot.reserved { background: #e6edff; color: #2c457e; }
+.reception-shell .calendar-legend .reserved { background: #e6edff; color: #2c457e; }
+.reception-shell .calendar-slot.occupied { background: #d9f1e4; color: #1c583b; }
+.reception-shell .calendar-legend .occupied { background: #d9f1e4; color: #1c583b; }
+.booking-status {
+  display: inline-block;
+  padding: 4px 9px;
+  border: 1px solid #bfd1e6;
+  border-radius: 6px;
+  background: #e6effa;
+  color: #294f7f;
+  font-weight: 650;
+}
+.booking-status[data-status="En estadía"], .booking-status[data-status="Finalizada"] {
+  background: #e2f3e9;
+  color: #275a41;
+  border-color: #b7dbca;
+}
+.booking-status[data-status="Cancelada"], .reception-shell button.danger-action {
+  background: #ffe7e6;
+  color: #972d31;
+  border-color: #eab0b0;
+}
+.reception-shell .table tr:has(.booking-status[data-status="Cancelada"]) { background: #fff4f3; }
+.reception-shell .table tr:has(.booking-status[data-status="Cancelada"]) td:first-child { border-left: 3px solid #c64d55; }
+.operations-shell dialog, .reception-shell dialog { border-radius: 14px; box-shadow: 0 20px 80px #0b203454; }
+.operations-shell dialog::backdrop, .reception-shell dialog::backdrop { background: #14283f9c; }
+@media (min-width: 860px) {
+  .operations-shell .section-navigation .sidebar-nav,
+  .reception-shell .section-navigation .sidebar-nav { padding: 24px 14px; border-radius: 0; }
+}
+
+/* Panel de operaciones */
+body.operations-shell, body.reception-shell {
+  --canvas: #f1f5fa;
+  --navy: #101d32;
+  --action-green: #107654;
+  font-family: system-ui, sans-serif;
+}
+body.operations-shell main, body.reception-shell main { max-width: 1480px; }
+.operations-shell header, .reception-shell header {
+  border-bottom: 1px solid #334965;
+}
+.operations-shell header .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font: 700 clamp(.89rem, 2vw, 1.1rem)/1.15 system-ui, sans-serif;
+  letter-spacing: -.015em;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 37px;
+  height: 37px;
+  border-radius: 11px;
+  color: #102d29;
+  background: #a1e9cd;
+}
+.brand small { display: block; margin-top: 4px; color: #bed2e5; font-size: .64rem; font-weight: 550; }
+.operations-shell .header-actions button {
+  background: #20334d;
+  color: #f0f7ff;
+  border-color: #405571;
+  min-height: 40px;
+  padding: 7px 10px;
+}
+.operations-shell .page-intro h1, .operations-shell #login h1, .reception-shell .reception-hero h1 {
+  font-family: system-ui, sans-serif;
+  font-weight: 760;
+  letter-spacing: -.045em;
+}
+.operations-shell .page-intro.with-photo {
+  min-height: clamp(165px, 20vw, 240px);
+  background-image: linear-gradient(90deg,#102139f5 8%,#102139bf 47%,#193a4c24 100%),url('/fotos/Fachada.webp');
+  border-radius: 16px;
+}
+.operations-shell .task-progress div {
+  padding: clamp(10px, 2vw, 17px);
+  border-radius: 13px;
+}
+.operations-shell .task-progress strong { font-size: clamp(1.35rem, 3.5vw, 2rem); letter-spacing: -.06em; }
+.operations-shell .account-card button+button { margin-top: 6px; }
+.operations-shell .card:focus-within { border-color: #8ba8c6; }
+.operations-shell .empty-state { padding: clamp(16px, 4vw, 30px); }
+.reception-shell .back-link { background: #173854ba; }
+.reception-shell .calendar-controls { background: #e7eef8; }
+@media(max-width: 460px) {
+  .operations-shell header { align-items: flex-start; }
+  .brand-mark { display: none; }
+  .operations-shell .header-actions { gap: 4px; }
+  .operations-shell .header-actions button { font-size: .72rem; padding-inline: 7px; }
+}

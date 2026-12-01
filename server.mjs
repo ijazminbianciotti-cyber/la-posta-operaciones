@@ -139,6 +139,16 @@ const app = createServer(async (req,res) => {
     }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/invites' && method==='GET') {
+      if (user.role!=='admin') fail('Sin permiso.',403);
+      return json(all('SELECT email,name,role,expires FROM invites WHERE expires>? ORDER BY name',Date.now()));
+    }
+    if (path==='/api/invites' && method==='DELETE') {
+      if (user.role!=='admin') fail('Sin permiso.',403);
+      const {email}=await read(req);
+      exec('DELETE FROM invites WHERE email=?',clean(email,150).toLowerCase());
+      return json({});
+    }
     if (path==='/api/invites' && method==='POST') {
       if (user.role!=='admin') fail('Sin permiso.',403);
       const data=await read(req);

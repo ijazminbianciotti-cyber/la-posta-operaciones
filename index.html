@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>La Posta del Jesuita · Operaciones</title>
+<link rel="stylesheet" href="/theme.css?v=6">
+<script type="module" src="/app.js?v=6"></script>
+</head>
+<body class="operations-shell">
+<header><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">LP</span><span>La Posta del Jesuita<small>Operaciones</small></span></a><div class="header-actions"><button id="notification-button" hidden>Notificaciones</button><button id="logout" hidden>Cerrar sesión</button></div></header>
+<main>
+<section id="login" hidden>
+<img class="login-photo" src="/fotos/Fachada.webp" alt="Fachada de La Posta del Jesuita"><h1>Entrá a tu turno</h1>
+<form id="sign-in">
+<label>Correo<input name="email" type="email" autocomplete="username" required></label>
+<label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="primary">Entrar</button>
+</form>
+</section>
+<section id="invite" hidden>
+<h1>Activá tu cuenta</h1>
+<form id="accept-invite">
+<label>Correo de la invitación<input name="email" type="email" autocomplete="username" required></label>
+<label>Elegí tu contraseña<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<button class="primary">Activar y entrar</button>
+</form>
+</section>
+<section id="workspace" hidden>
+<div class="section-navigation"><button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav">☰ Menú</button><nav id="nav" class="sidebar-nav" aria-label="Secciones"></nav></div>
+<div id="page-intro" class="page-intro">
+  <h1 id="heading">Mis tareas</h1>
+  <p id="summary" hidden></p>
+</div>
+<div id="task-progress" class="task-progress" hidden></div>
+<div id="actions"></div>
+<div id="list"></div>
+</section>
+<p id="notice" role="status"></p>
+</main>
+<dialog id="modal"><button type="button" id="close">Cerrar</button><div id="form-area"></div><p id="error" role="alert"></p></dialog>
+</body></html>

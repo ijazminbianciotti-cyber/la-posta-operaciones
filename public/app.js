@@ -104,6 +104,7 @@ function render() {
   $('page-intro').classList.toggle('with-photo',page==='mine');
   $('summary').hidden=page!=='mine';
   $('task-progress').hidden=true;
+  list.dataset.view=page;
   list.replaceChildren();actions.replaceChildren();
   if (page==='rooms') {
     for (let number=1;number<=20;number++) {
@@ -172,7 +173,8 @@ function render() {
     for (const status of states) {
       const group=document.createElement('section');
       group.className='group';
-      const heading=document.createElement('h2'); heading.textContent=status;group.append(heading);
+      group.dataset.state=status;
+      const heading=document.createElement('h2'); heading.textContent=status+' · '+items.filter(t=>t.status===status).length;group.append(heading);
       group.append(...items.filter(t=>t.status===status).map(cardFor));list.append(group);
     }
   } else list.append(...items.map(cardFor));
@@ -191,6 +193,22 @@ function modal(title, content) {
   if (!$('modal').open) $('modal').showModal();
 }
 $('close').onclick=()=>$('modal').close();
+const dismissibleDialog=$('modal');
+let pointerStartedOutside=false;
+function outsideDialog(event) {
+  if (event.target!==dismissibleDialog) return false;
+  const bounds=dismissibleDialog.getBoundingClientRect();
+  return event.clientX<bounds.left||event.clientX>=bounds.right||
+    event.clientY<bounds.top||event.clientY>=bounds.bottom;
+}
+dismissibleDialog.addEventListener('pointerdown',event=>{
+  pointerStartedOutside=outsideDialog(event);
+});
+dismissibleDialog.addEventListener('click',event=>{
+  if (pointerStartedOutside&&outsideDialog(event)) dismissibleDialog.close();
+  pointerStartedOutside=false;
+});
+
 function bindForm(send) {
   const form=$('form-area').querySelector('form');
   form.onsubmit=async event=>{

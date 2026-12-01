@@ -209,3 +209,107 @@ dialog::backdrop { background: #112c23b3; }
 .notification-list { display: grid; gap: 8px; }
 .notification-list button { text-align: left; }
 .notification-list .unread { background: #e7f0fc; border-color: #9cbada; color: #204d76; }
+
+/* Tableros de turno y recepción */
+:root {
+  --canvas: #edf2f6;
+  --surface: #fff;
+  --line: #d9e3ed;
+  --navy: #172d42;
+  --action-green: #13714c;
+}
+body.operations-shell, body.reception-shell {
+  background: var(--canvas);
+  color: #20364b;
+}
+.operations-shell header, .reception-shell header {
+  background: var(--navy);
+  border-bottom: 3px solid #4ba88b;
+  color: white;
+}
+.operations-shell .section-navigation .sidebar-nav,
+.reception-shell .section-navigation .sidebar-nav {
+  background: #20364b;
+  border-color: #2d465d;
+  padding: 14px 10px;
+  border-radius: 12px;
+}
+.operations-shell .sidebar-nav > :is(button,.button),
+.reception-shell .sidebar-nav > :is(button,.button) {
+  border-color: transparent;
+  background: #29445d;
+  color: #f4f7fb;
+}
+.operations-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]),
+.reception-shell .sidebar-nav > :is([aria-current="page"],[aria-current="true"]) {
+  background: #e3f5eb;
+  color: #154b36;
+}
+.operations-shell .sidebar-nav > :is(button,.button):hover,
+.reception-shell .sidebar-nav > :is(button,.button):hover { outline: 1px solid #6bb89f; }
+.operations-shell .primary, .reception-shell button.primary {
+  background: var(--action-green);
+  border-color: var(--action-green);
+  color: white;
+}
+.operations-shell .primary:hover, .reception-shell button.primary:hover { background: #0e5d3e; }
+.operations-shell .page-intro.with-photo {
+  border-radius: 12px;
+  background-image: linear-gradient(90deg,#142a40f5,#142a4060),url('/fotos/Fachada.webp');
+  background-size: cover;
+}
+.operations-shell .card, .operations-shell .empty-state, .reception-shell .panel {
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 7px #18334a0c;
+}
+#list[data-view="board"] > .group {
+  --column-accent: #5e86b9;
+  min-width: 0;
+  padding: 10px;
+  border-top: 4px solid var(--column-accent);
+  border-radius: 10px;
+  background: #e3eaf3;
+}
+#list[data-view="board"] > [data-state="En curso"] { --column-accent: #be863c; background: #f9eedc; }
+#list[data-view="board"] > [data-state="Para revisar"] { --column-accent: #8b69b7; background: #eee8f8; }
+#list[data-view="board"] > [data-state="Hecho"] { --column-accent: #4e9c76; background: #e3f1eb; }
+#list[data-view="board"] > .group > h2 { margin: 2px 2px 4px; color: #253a51; }
+.reception-shell .calendar-scroll {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.reception-shell .calendar th { background: #e0eaf5; color: #294867; }
+.reception-shell .calendar-slot.reserved { background: #e6edff; color: #2c457e; }
+.reception-shell .calendar-legend .reserved { background: #e6edff; color: #2c457e; }
+.reception-shell .calendar-slot.occupied { background: #d9f1e4; color: #1c583b; }
+.reception-shell .calendar-legend .occupied { background: #d9f1e4; color: #1c583b; }
+.booking-status {
+  display: inline-block;
+  padding: 4px 9px;
+  border: 1px solid #bfd1e6;
+  border-radius: 6px;
+  background: #e6effa;
+  color: #294f7f;
+  font-weight: 650;
+}
+.booking-status[data-status="En estadía"], .booking-status[data-status="Finalizada"] {
+  background: #e2f3e9;
+  color: #275a41;
+  border-color: #b7dbca;
+}
+.booking-status[data-status="Cancelada"], .reception-shell button.danger-action {
+  background: #ffe7e6;
+  color: #972d31;
+  border-color: #eab0b0;
+}
+.reception-shell .table tr:has(.booking-status[data-status="Cancelada"]) { background: #fff4f3; }
+.reception-shell .table tr:has(.booking-status[data-status="Cancelada"]) td:first-child { border-left: 3px solid #c64d55; }
+.operations-shell dialog, .reception-shell dialog { border-radius: 14px; box-shadow: 0 20px 80px #0b203454; }
+.operations-shell dialog::backdrop, .reception-shell dialog::backdrop { background: #14283f9c; }
+@media (min-width: 860px) {
+  .operations-shell .section-navigation .sidebar-nav,
+  .reception-shell .section-navigation .sidebar-nav { padding: 24px 14px; border-radius: 0; }
+}

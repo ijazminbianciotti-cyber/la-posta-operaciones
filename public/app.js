@@ -12,6 +12,7 @@ let taskFilter='all';
 let staffProfiles=[], kitchenOrders=[], knownOrders=null;
 const kitchenButton=$('kitchen-counter');
 const hasKitchen=()=>canManage()||user?.role==='cocina';
+const areaPages={limpieza:'cleaning',mantenimiento:'maintenance'};
 const kitchenStates=['Nuevo','En preparación','Listo'];
 async function refreshKitchen() {
   const orders=await api('kitchen');
@@ -30,7 +31,7 @@ kitchenButton.onclick=()=>{
 };
 const canManage = () => ['admin','recepcion'].includes(user?.role);
 const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
-const title = t => roomName(t.room)+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
+const title = t => roomName(t.room)+(t.kind==='limpieza'?(t.bed?' · Cama '+t.bed:' · Limpieza'):' · Reparación');
 const formatTime = value => new Date(value).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
 async function api(path,method='GET',body) {
   const response=await fetch('/api/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
@@ -87,7 +88,7 @@ async function refresh() {
 }
 async function enter(account) {
   user=account;
-  page=user.role==='cocina'||(hasKitchen()&&location.hash==='#cocina')?'kitchen':'mine';
+  page=user.role==='cocina'||(hasKitchen()&&location.hash==='#cocina')?'kitchen':areaPages[user.role]||'mine';
   filter={};
   rooms=await api('rooms');
   if (canManage()) [workers,staffProfiles]=await Promise.all([api('users'),api('staff-profiles')]);
@@ -122,7 +123,7 @@ function personOptions(kind, selected='') {
 }
 function render() {
   const nav=$('nav');
-  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
+  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
     const b=action(label,()=>{
       setMenu(false);
@@ -150,6 +151,10 @@ function render() {
   list.replaceChildren();actions.replaceChildren();
   if (page==='kitchen') {
     renderKitchen(actions,list);
+    return;
+  }
+  if (page==='cleaning'||page==='maintenance') {
+    renderArea(actions,list,page==='cleaning');
     return;
   }
   if (page==='rooms') {
@@ -319,7 +324,44 @@ function kitchenForm() {
   modal('Nuevo pedido','<form><label>Mesa, habitación o mostrador<input name="destination" placeholder="Ej. Mesa 4" maxlength="80" required></label><label>Platos y cantidades, uno por renglón<textarea name="items" placeholder="2 milanesas con papas" maxlength="4900" rows="4" required></textarea></label><label>Notas para Cocina<textarea name="notes" placeholder="Ej. Una sin sal" maxlength="500"></textarea></label><button class="primary">Cargar pedido</button></form>');
   bindForm(data=>api('kitchen','POST',{id,destination:data.destination,items:data.items.split(/\r?\n/),notes:data.notes}));
 }
-function cardFor(t) {
+function renderArea(actions,list,cleaning) {
+  $('summary').hidden=false;
+  $('summary').textContent=cleaning?'Camas y sectores, por estado.':'Reparaciones, fotos y trabajos para revisar.';
+  if (cleaning&&canManage()) actions.append(action('Nueva limpieza',()=>taskForm('limpieza'),true));
+  actions.append(action('Reportar problema',()=>taskForm('reparacion'),!cleaning));
+  const items=tasks.filter(t=>t.kind===(cleaning?'limpieza':'reparacion'))
+    .sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(b.events[0]?.at||'').localeCompare(a.events[0]?.at||''));
+  for (const status of states) {
+    const group=document.createElement('section');
+    group.className='group kitchen-column';
+    group.dataset.state=status;
+    const entries=items.filter(t=>t.status===status);
+    group.innerHTML='<h2>'+status+' <span>'+entries.length+'</span></h2>';
+    if (!entries.length) group.innerHTML+='<p class="kitchen-empty">Sin tareas</p>';
+    for (const task of entries) {
+      const card=cardFor(task,true);
+      const mayAct=canManage()||task.assignee===user.id;
+      if (mayAct&&['Pendiente','En curso'].includes(status)) {
+        const starting=status==='Pendiente';
+        if (starting||cleaning) card.append(action(starting?'Iniciar tarea':task.bed?'Marcar cama lista':'Marcar limpieza lista',async event=>{
+          const button=event.currentTarget;
+          button.disabled=true;
+          try {
+            await api('tasks/'+task.id,'PATCH',{version:task.version,action:starting?'start':'complete'});
+            await refresh();
+            notify('Tarea actualizada.');
+          } catch(error) {
+            notify(error.message);
+            await refresh().catch(()=>{});
+          } finally {button.disabled=false;}
+        },true));
+      }
+      group.append(card);
+    }
+    list.append(group);
+  }
+}
+function cardFor(t,area=false) {
   const card=document.createElement('article');
   card.className='card task-card';
   const [done,total]=t.progress;
@@ -330,8 +372,8 @@ function cardFor(t) {
     :t.kind==='limpieza'?'/fotos/habitacion.webp'
     :t.room==='Bar Barroco'?'/fotos/Restaurante.webp':'';
   const image=photo?`<img src="${esc(photo)}" alt="${proof?'Evidencia de la tarea':roomPhoto&&t.kind==='limpieza'?'Foto de la habitación':t.kind==='limpieza'?'Cama de referencia':'Bar Barroco'}" loading="lazy" decoding="async">`:'';
-  card.innerHTML=`${image}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
-  card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),true));
+  card.innerHTML=`${image}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),!area));
   return card;
 }
 function modal(title, content) {
@@ -383,9 +425,9 @@ async function photoData(file) {
 }
 function taskForm(kind, related) {
   const bed=kind==='limpieza', id=crypto.randomUUID();
-  const choices=[...Array.from({length:20},(_,i)=>String(i+1)),...(!bed?['Pileta','Predio','Bar Barroco','Otro sector']:[])];
+  const choices=[...Array.from({length:20},(_,i)=>String(i+1)),...['Pileta','Predio','Bar Barroco','Otro sector']];
   modal(bed?'Asignar limpieza':'Reportar problema',`<form><label>Habitación o sector<select name="room">${choices.map(r=>`<option value="${r}" ${related?.room===r?'selected':''}>${roomName(r)}</option>`).join('')}</select></label>
-  ${bed?'<label>Cama<input name="bed" list="bed-list" placeholder="Ej. A" maxlength="40" required><datalist id="bed-list"></datalist></label><label>Fecha<input type="date" name="date" value="'+today+'" required></label><label>Turno<select name="shift"><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>':'<label>Ubicación exacta y qué pasó<textarea name="details" maxlength="500" required></textarea></label>'+photoField(true)}
+  ${bed?'<label>Cama (opcional)<input name="bed" list="bed-list" placeholder="Ej. A" maxlength="40"><datalist id="bed-list"></datalist></label><label>Qué hay que limpiar<textarea name="details" maxlength="500" placeholder="Ej. Repasar el baño o limpiar el sector de mesas"></textarea></label><label>Fecha<input type="date" name="date" value="'+today+'" required></label><label>Turno<select name="shift"><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>':'<label>Ubicación exacta y qué pasó<textarea name="details" maxlength="500" required></textarea></label>'+photoField(true)}
   <label class="inline"><input type="checkbox" name="urgent"> Urgente</label>
   ${canManage()?'<label>Responsable<select name="assignee">'+personOptions(kind)+'</select></label>':''}
   <button class="primary">Guardar tarea</button></form>`);
@@ -405,7 +447,7 @@ function showTask(t) {
   const open=states.slice(0,2).includes(t.status);
   modal(title(t),`<p>${esc(t.status)} · ${esc(t.assigneeName||'Sin asignar')}</p>
   ${t.details?'<p>'+esc(t.details)+'</p>':''}
-  ${t.kind==='limpieza'?'<ol><li>Retirá la ropa usada.</li><li>Cambiá sábanas y fundas.</li><li>Revisá faltantes o daños.</li></ol>':''}
+  ${t.kind==='limpieza'&&t.bed?'<ol><li>Retirá la ropa usada.</li><li>Cambiá sábanas y fundas.</li><li>Revisá faltantes o daños.</li></ol>':''}
   ${t.before?'<img class="photo" src="/api/photos/'+esc(t.before)+'" alt="Foto del problema">':''}
   ${t.after?'<img class="photo" src="/api/photos/'+esc(t.after)+'" alt="Foto del trabajo realizado">':''}
   <div class="buttons" id="task-buttons"></div>
@@ -431,7 +473,7 @@ function showTask(t) {
   if (mayAct&&open) {
     if (t.status==='Pendiente') buttons.append(action('Iniciar',event=>direct(event.currentTarget,{action:'start'})));
     if (t.kind==='limpieza') {
-      buttons.append(action('Marcar cama lista',event=>direct(event.currentTarget,{action:'complete'}),true));
+      buttons.append(action(t.bed?'Marcar cama lista':'Marcar limpieza lista',event=>direct(event.currentTarget,{action:'complete'}),true));
       buttons.append(action('Reportar problema',()=>taskForm('reparacion',t)));
     } else buttons.append(action('Registrar arreglo',()=>{
       modal('Registrar arreglo','<form><label>¿Qué arreglaste?<textarea name="note" maxlength="500" required></textarea></label>'+photoField()+'<button class="primary">Enviar a revisión</button></form>');

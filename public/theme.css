@@ -566,3 +566,18 @@ body.operations-shell button, body.reception-shell button {
 .kitchen-empty { margin: 0; color: #466050; }
 .reception-shell .actions > a.button { display: inline-flex; align-items: center; }
 @media (max-width: 720px) { #list[data-view="kitchen"] { grid-template-columns: 1fr; } }
+
+.sidebar-nav > [data-section="cleaning"] { --section-color: #68d5b5; }
+.sidebar-nav > [data-section="maintenance"] { --section-color: #e5af78; }
+#list:is([data-view="cleaning"],[data-view="maintenance"]) {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr));
+  align-items: start;
+}
+.kitchen-column[data-state="En curso"] { background: #f1eafa; border-color: #9867bb; }
+.kitchen-column[data-state="Para revisar"] { background: #fbf0df; border-color: #bd894a; }
+.kitchen-column[data-state="Hecho"] { background: #e0f2e8; border-color: #5ea786; }
+.task-instructions { overflow-wrap: anywhere; white-space: pre-line; }
+.reservation-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.reservation-dates > div { background: #edf3f9; border-radius: 10px; padding: 10px 14px; }
+.reservation-dates dt { color: #466078; }
+.reservation-dates dd { margin: 3px 0 0; font-weight: 700; }

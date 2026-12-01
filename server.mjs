@@ -72,7 +72,7 @@ function alert(uid,task,message) {
 }
 function taskName(t) {
   const place=/^\d+$/.test(t.room)?'Habitación '+t.room:t.room;
-  return place+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
+  return place+(t.kind==='limpieza'?(t.bed?' · Cama '+t.bed:' · Limpieza'):' · Reparación');
 }
 function photo(data, task) {
   if (!data) return null;
@@ -256,7 +256,7 @@ const app = createServer(async (req,res) => {
       const visible=tasks.filter(t=>canSee(user,t));
       const names=new Map(all('SELECT id,name FROM users UNION ALL SELECT id,name FROM staff_profiles').map(a=>[a.id,a.name]));
       return json({today:day(),tasks:visible.map(t=>{
-        const beds=tasks.filter(b=>t.kind==='limpieza'&&b.kind==='limpieza'&&b.room===t.room&&b.date===t.date&&b.shift===t.shift);
+        const beds=tasks.filter(b=>t.kind==='limpieza'&&t.bed&&b.kind==='limpieza'&&b.bed&&b.room===t.room&&b.date===t.date&&b.shift===t.shift);
         return {...t,assigneeName:names.get(t.assignee)||'',progress:[beds.filter(b=>b.status==='Hecho').length,beds.length]};
       })});
     }
@@ -265,7 +265,7 @@ const app = createServer(async (req,res) => {
       const kind=data.kind;
       if (!['limpieza','reparacion'].includes(kind)||(kind==='limpieza'&&!manager(user))) fail('No podés crear esta tarea.',403);
       const room=clean(data.room,60), details=clean(data.details), bed=clean(data.bed,40), date=clean(data.date,10), shift=clean(data.shift,30);
-      if (!room || (kind==='limpieza'&&(!bed||!shift||!/^\d{4}-\d{2}-\d{2}$/.test(date))) || (kind==='reparacion'&&(!details||!data.photo))) fail('Completá los datos de la tarea y adjuntá foto para reparaciones.');
+      if (!room || (kind==='limpieza'&&((!bed&&!details)||!shift||!/^\d{4}-\d{2}-\d{2}$/.test(date))) || (kind==='reparacion'&&(!details||!data.photo))) fail('Completá los datos de la tarea y adjuntá foto para reparaciones.');
       const id=clean(data.id,36);
       if (!/^[a-f0-9-]{36}$/.test(id)) fail('Identificador inválido.');
       return json(transaction(()=>{
@@ -322,7 +322,7 @@ const app = createServer(async (req,res) => {
           if (t.kind==='reparacion'&&!note) fail('Contá qué se arregló.');
           t.after=photo(data.photo,t.id);
           t.status=t.kind==='reparacion'?'Para revisar':'Hecho';
-          record(t,user,t.kind==='reparacion'?'Registró el arreglo':'Marcó la cama lista',note);
+          record(t,user,t.kind==='reparacion'?'Registró el arreglo':t.bed?'Marcó la cama lista':'Marcó la limpieza lista',note);
         } else if (manager(user)&&t.status==='Para revisar'&&['approve','return'].includes(data.action)) {
           const note=clean(data.note);
           if (data.action==='return'&&!note) fail('Ingresá el motivo.');
@@ -346,9 +346,14 @@ const app = createServer(async (req,res) => {
       if (method==='PUT') {
         const {version,data,importOnly}=await read(req);
         validateReception(data);
-        if (importOnly&&one('SELECT version FROM reception WHERE id=1').version!==0) fail('Ya existen datos compartidos. Conservá ambos respaldos y revisalos antes de importar.',409);
-        if (!exec('UPDATE reception SET body=?,version=version+1 WHERE id=1 AND version=?',JSON.stringify(data),version).changes) fail('Otro turno guardó cambios. Recargá antes de volver a guardar.',409);
-        return json({version:version+1});
+        return json(transaction(()=>{
+          const current=one('SELECT version,body FROM reception WHERE id=1');
+          if (importOnly&&current.version!==0) fail('Ya existen datos compartidos. Conservá ambos respaldos y revisalos antes de importar.',409);
+          if (version!==current.version) fail('Otro turno guardó cambios. Recargá antes de volver a guardar.',409);
+          validateOccupancy(data.stays,JSON.parse(current.body).stays);
+          exec('UPDATE reception SET body=?,version=version+1 WHERE id=1',JSON.stringify(data));
+          return {version:version+1};
+        }));
       }
     }
     if (path.startsWith('/api/')) fail('Ruta no disponible.',404);
@@ -365,6 +370,20 @@ const app = createServer(async (req,res) => {
     else res.end();
   }
 });
+function validateOccupancy(stays,previous) {
+  const active=stay=>['Pendiente','Confirmada','En estadía'].includes(stay.status);
+  const existing=new Map(previous.filter(active).map(stay=>[stay.id,stay]));
+  const booked=stays.filter(active);
+  if (new Set(stays.map(stay=>stay.id)).size!==stays.length) fail('Hay reservas con identificadores duplicados.');
+  for (const stay of booked) {
+    const old=existing.get(stay.id);
+    if (old&&old.room===stay.room&&old.from===stay.from&&old.to===stay.to) continue;
+    const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+    if (!validDate(stay.from)||!validDate(stay.to)||stay.from>=stay.to) fail('Ingresá fechas válidas de entrada y salida.');
+    const conflict=booked.some(other=>other.id!==stay.id&&other.room===stay.room&&stay.from<other.to&&other.from<stay.to);
+    if (conflict) fail('La habitación '+stay.room+' ya tiene una reserva en esas fechas. Elegí otra habitación o cambiá las fechas.',409);
+  }
+}
 function validateReception(d) {
   if (d?.version!==1 || !d.capacities || Array.isArray(d.capacities) || typeof d.capacities!=='object' || !['stays','sales','moves','closures'].every(k=>Array.isArray(d[k]))) fail('El respaldo de recepción no tiene el formato esperado.');
   const validRow=r=>r && Number.isSafeInteger(r.amount)&&typeof r.date==='string';

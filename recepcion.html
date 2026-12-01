@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=15">
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title><link rel="stylesheet" href="/theme.css?v=16">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
 
@@ -87,6 +87,7 @@ let db = empty(), blocked = false;
 let page = 'Calendario', focusDate = today(), cashDate = today(), query = '';
 let dataVersion = 0;
 let calendarFilter = '';
+let reservationStage='checkin', reservationDate='';
 let saving = false;
 async function reception(method='GET',body,since) {
   let res, result;
@@ -211,19 +212,63 @@ function blockDetail(id) {
     '<p>'+esc(block.reason)+'</p><p>Desde '+dateText(block.from)+' · Disponible desde '+dateText(block.to)+'</p>'+
     btn('Levantar bloqueo','block-remove',id)+'<p role="alert"></p>');
 }
+const reservationStages={checkin:'🛎️ Check-in',inhouse:'🛏️ In house',checkout:'🚪 Check-out'};
+const stageDescriptions={
+  checkin:'Llegadas pendientes. Confirmá los datos y registrá el ingreso.',
+  inhouse:'Huéspedes que ya están en el hotel. Consultá consumos, pagos y datos de contacto.',
+  checkout:'Salidas previstas y salidas registradas. Usá la fecha para ver un día específico.'
+};
+function stageStays(stage,date) {
+  const dateMatches=(value)=>!date||value===date;
+  const activeStays=db.stays.filter(active);
+  if (stage==='checkin') return activeStays.filter(s=>s.status!=='En estadía'&&dateMatches(s.from)).sort((a,b)=>a.from.localeCompare(b.from)||(a.arrival||'99:99').localeCompare(b.arrival||'99:99'));
+  if (stage==='inhouse') return activeStays.filter(s=>s.status==='En estadía'&&(!date||(s.checkedInDate||s.from)<=date&&(s.to>=date||date<=today()))).sort((a,b)=>a.room-b.room);
+  const departed=db.stays.filter(s=>s.status==='Finalizada'&&(s.checkedOutDate||s.to)===(date||today()));
+  return activeStays.filter(s=>s.status==='En estadía'&&dateMatches(s.to)).sort((a,b)=>a.to.localeCompare(b.to)||a.room-b.room).concat(departed);
+}
 function listView(history) {
-  const stays=db.stays.filter(s=>active(s)!==history).sort((a,b)=>history?b.to.localeCompare(a.to):a.from.localeCompare(b.from));
-  return '<div class="bar"><h2>'+(history?'Historial de estadías':'Reservas')+'</h2>'+(history?'':btn('Nueva reserva','new','',true))+'</div><label>Buscar por huésped, habitación o fecha<input id="search" value="'+esc(query)+'" placeholder="Ej. Habitación 12 · 05/12/2026"></label><section class="panel" id="stayList">'+stayRows(stays,query)+'</section>';
+  const search='<label>Buscar por huésped, habitación o fecha<input id="search" value="'+esc(query)+'" placeholder="Ej. Habitación 12 · 05/12/2026"></label>';
+  if (history) return '<div class="bar"><h2>Historial de estadías</h2></div>'+search+'<section class="panel" id="stayList">'+reservationResults(true)+'</section>';
+  const tabs=Object.entries(reservationStages).map(([key,label])=>
+    '<button type="button" data-action="reservation-stage" data-value="'+key+'" aria-pressed="'+(key===reservationStage)+'">'+label+' <span>'+stageStays(key,reservationDate).length+'</span></button>').join('');
+  return '<div class="bar"><h2>Reservas</h2>'+btn('Nueva reserva','new','',true)+'</div>'+
+    '<div class="reservation-stages" role="group" aria-label="Etapa de la estadía">'+tabs+'</div><p>'+stageDescriptions[reservationStage]+'</p>'+
+    '<div class="reservation-filters">'+search+'<label>Fecha<input id="reservationDate" type="date" value="'+esc(reservationDate)+'"></label>'+
+    btn('Hoy','reservation-today')+(reservationDate?btn('Todas las fechas','reservation-clear'):'')+'</div>'+
+    '<section id="stayList" class="reservation-results">'+reservationResults(false)+'</section>';
+}
+function reservationResults(history) {
+  const stays=history?db.stays.filter(s=>!active(s)).sort((a,b)=>b.to.localeCompare(a.to)):stageStays(reservationStage,reservationDate);
+  if (history) return stayRows(stays,query);
+  const matches=stays.filter(s=>matchesStay(s,query));
+  if (!matches.length) return '<p class="muted">No hay reservas para mostrar en esta vista.</p>';
+  return matches.map(reservationCard).join('');
+}
+function reservationCard(s) {
+  const party=[s.adults&&s.adults+' adultos',s.children&&s.children+' menores',s.babies&&s.babies+' bebés'].filter(Boolean).join(' · ');
+  const contact=[s.phone,s.email,s.source].filter(Boolean).map(esc).join(' · ');
+  const timing=reservationStage==='checkin'&&s.from<today()?'Ingreso pendiente de una fecha anterior':
+    reservationStage==='checkout'&&s.status==='En estadía'&&s.to<today()?'Salida atrasada':'';
+  const primary=s.status==='Finalizada'?'':reservationStage==='checkin'?btn('Registrar check-in','checkin',s.id,true):
+    reservationStage==='checkout'?(balance(s)>0?btn('Cobrar saldo','pay',s.id,true):btn('Registrar check-out','finish',s.id,true)):btn('Agregar consumo','charge',s.id,true);
+  return '<article class="card reservation-card"><div class="reservation-card-heading"><div><small>Habitación '+s.room+'</small><h3>'+esc(s.name)+'</h3></div>'+statusBadge(s.status)+'</div>'+
+    (timing?'<strong class="reservation-late">'+timing+'</strong>':'')+
+    '<dl class="reservation-dates"><div><dt>Entrada</dt><dd>'+esc(dateText(s.from))+(s.arrival?' · '+esc(s.arrival):'')+'</dd></div><div><dt>Salida</dt><dd>'+esc(dateText(s.to))+'</dd></div></dl>'+
+    (s.checkedOutDate?'<p class="muted">Salida registrada: '+esc(dateText(s.checkedOutDate))+'</p>':'')+(party?'<p>'+esc(party)+'</p>':'')+(contact?'<p class="muted">'+contact+'</p>':'')+
+    '<div class="reservation-amounts"><span>Consumos <strong>'+money(sum(s.charges))+'</strong></span><span>Abonado <strong>'+money(sum(s.payments))+'</strong></span><span>Saldo <strong>'+money(balance(s))+'</strong></span></div>'+
+    '<div class="actions">'+primary+btn('Ver ficha completa','detail',s.id)+'</div></article>';
 }
 function statusBadge(status) {
   return '<span class="booking-status" data-status="'+esc(status)+'">'+esc(status)+'</span>';
 }
-function stayRows(stays,term) {
+function matchesStay(s,term) {
   const words=term.toLocaleLowerCase('es').trim().split(/\s+/);
-  return table(['Habitación','Huésped','Entrada y salida','Estado','Pendiente',''],stays.filter(s=>{
-    const searchable=[s.name,'habitación',s.room,s.from,s.to,dateText(s.from),dateText(s.to),s.status].join(' ').toLocaleLowerCase('es');
-    return words.every(word=>searchable.includes(word));
-  }).map(s=>[s.room,esc(s.name),dateText(s.from)+' a '+dateText(s.to),statusBadge(s.status),money(balance(s)),btn('Abrir','detail',s.id)]),'No hay estadías para mostrar.');
+  const searchable=[s.name,'habitación',s.room,s.from,s.to,dateText(s.from),dateText(s.to),s.status,s.phone,s.email,s.source].join(' ').toLocaleLowerCase('es');
+  return words.every(word=>searchable.includes(word));
+}
+function stayRows(stays,term) {
+  return table(['Habitación','Huésped','Entrada y salida','Estado','Pendiente',''],stays.filter(s=>matchesStay(s,term))
+    .map(s=>[s.room,esc(s.name),esc(dateText(s.from))+' a '+esc(dateText(s.to)),statusBadge(s.status),money(balance(s)),btn('Abrir','detail',s.id)]),'No hay estadías para mostrar.');
 }
 function restaurantView() {
   const sales=db.sales.slice().reverse();
@@ -289,7 +334,7 @@ function reservation(room,stay,arrivalDate=focusDate) {
       if (!free(r,data.from,data.to,s.id)) throw Error('La habitación ya está reservada o bloqueada para esas fechas.');
       if (db.capacities[r] && guests>db.capacities[r]) throw Error('La cantidad de huéspedes supera la capacidad configurada.');
       const {deposit,method,paidDate,...fields}=data;
-      const next={...fields,id:s.id||uid(),name:data.name.trim(),room:r,rate:cents(data.rate),discount:cents(data.discount),extra:cents(data.extra),payments:s.payments||[],charges:s.charges||[]};
+      const next={...s,...fields,id:s.id||uid(),name:data.name.trim(),room:r,rate:cents(data.rate),discount:cents(data.discount),extra:cents(data.extra),payments:s.payments||[],charges:s.charges||[]};
       if (next.discount>n*next.rate+next.extra) throw Error('El descuento supera el importe del alojamiento.');
       if (cents(deposit)>0) {
         if (cents(deposit)>balance(next)) throw Error('La seña supera el saldo.');
@@ -370,7 +415,12 @@ async function changeState(id,action) {
   if (action==='checkin' && db.stays.some(other=>other.id!==id && other.room===s.room && other.status==='En estadía')) throw Error('Primero finalizá la estadía actual de la habitación.');
   const status={finish:'Finalizada',cancel:'Cancelada',checkin:'En estadía'}[action];
   if (!confirm('¿Cambiar la estadía a '+status.toLowerCase()+'?')) return;
-  await save(d=>{d.stays.find(item=>item.id===id).status=status;});
+  await save(d=>{
+    const stay=d.stays.find(item=>item.id===id);
+    stay.status=status;
+    if (action==='checkin') stay.checkedInDate=today();
+    if (action==='finish') stay.checkedOutDate=today();
+  });
   render(); detail(id);
 }
 function closeCash() {
@@ -398,6 +448,13 @@ document.addEventListener('click',async event=>{
           }
         }
         break;
+      case 'reservation-stage':
+        reservationStage=value;
+        render();
+        $('view').querySelector('[data-action="reservation-stage"][aria-pressed="true"]')?.focus();
+        break;
+      case 'reservation-today': reservationDate=today();render();break;
+      case 'reservation-clear': reservationDate='';render();break;
       case 'block-new': blockForm(Number(value));break;
       case 'block-detail': blockDetail(value);break;
       case 'block-remove':
@@ -436,14 +493,13 @@ document.addEventListener('click',async event=>{
 document.addEventListener('change',event=>{
   const {id,value}=event.target;
   if (id==='focusDate') {focusDate=value||today();render();}
+  if (id==='reservationDate') {reservationDate=value;render();}
   if (id==='cashDate') {cashDate=value||today();render();}
 });
 document.addEventListener('input',event=>{
   if (event.target.id==='search'){
     query=event.target.value;
-    const history=page==='Historial';
-    const stays=db.stays.filter(s=>active(s)!==history).sort((a,b)=>history?b.to.localeCompare(a.to):a.from.localeCompare(b.from));
-    $('stayList').innerHTML=stayRows(stays,query);
+    $('stayList').innerHTML=reservationResults(page==='Historial');
   }
 });
 document.addEventListener('submit',async event=>{

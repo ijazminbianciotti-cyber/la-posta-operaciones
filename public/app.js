@@ -286,7 +286,7 @@ function render() {
     return;
   }
   actions.append(action('Reportar problema',()=>taskForm('reparacion')));
-  let items=tasks.filter(t=>page==='mine'?(t.assignee===user.id || t.creator===user.id && !t.assignee) && (t.status!=='Hecho'||t.date===today):page==='history'?t.status==='Hecho':true);
+  let items=tasks.filter(t=>page==='mine'?(t.assignee===user.id || t.creator===user.id && !t.assignee) && t.status!=='Cancelada' && (t.status!=='Hecho'||t.date===today):['Hecho','Cancelada'].includes(t.status));
   if (page==='mine') {
     const done=items.filter(t=>t.status==='Hecho').length;
     $('summary').textContent=`Hola, ${user.name}`;
@@ -328,7 +328,7 @@ function render() {
     const empty=document.createElement('section');
     empty.className='empty-state';
     const mine=page==='mine';
-    const lead=mine?(taskFilter==='all'?'Todavía no tenés tareas asignadas':'No hay tareas en este estado'):page==='history'?'Todavía no hay tareas finalizadas':'No se encontraron tareas';
+    const lead=mine?(taskFilter==='all'?'Todavía no tenés tareas asignadas':'No hay tareas en este estado'):page==='history'?'Todavía no hay tareas finalizadas o canceladas':'No se encontraron tareas';
     const detail=mine&&taskFilter!=='all'?'Elegí otro estado o tocá Mostrar todas.':mine?(canManage()?'Abrí Limpieza o Mantenimiento para ver las tareas del equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros.';
     empty.innerHTML=`<h2>${lead}</h2><p>${detail}</p>`;
     list.append(empty);
@@ -412,7 +412,7 @@ function renderArea(actions,list,cleaning) {
   $('summary').textContent=cleaning?'Camas y sectores, por estado.':'Reparaciones, fotos y trabajos para revisar.';
   if (cleaning&&canManage()) actions.append(action('Nueva limpieza',()=>taskForm('limpieza'),true));
   actions.append(action('Reportar problema',()=>taskForm('reparacion'),!cleaning));
-  const items=tasks.filter(t=>t.kind===(cleaning?'limpieza':'reparacion'))
+  const items=tasks.filter(t=>t.kind===(cleaning?'limpieza':'reparacion')&&t.status!=='Cancelada')
     .sort((a,b)=>Number(b.overdue)-Number(a.overdue)||Number(b.urgent)-Number(a.urgent)||(b.events[0]?.at||'').localeCompare(a.events[0]?.at||''));
   if (!cleaning) {
     const overdue=items.filter(t=>t.overdue).length;
@@ -459,7 +459,7 @@ function cardFor(t,area=false) {
   card.classList.toggle('task-overdue',Boolean(t.overdue));
   const [done,total]=t.progress;
   card.innerHTML=`${deadlineDisplay(t)}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
-  card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),!area));
+  card.append(action(['Hecho','Cancelada'].includes(t.status)?'Ver registro':'Abrir tarea',()=>showTask(t),!area));
   return card;
 }
 function modal(title, content) {
@@ -542,6 +542,7 @@ function showTask(t) {
   <div class="buttons" id="task-buttons"></div>
   <h3>Historial</h3><ul>${t.events.map(e=>`<li>${esc(formatTime(e.at))} · ${esc(e.actor)} · ${esc(e.action)} ${esc(e.note)}</li>`).join('')}</ul>`);
   const buttons=$('task-buttons');
+  if (t.status==='Cancelada') return;
   const patch=(data)=>api('tasks/'+t.id,'PATCH',{version:t.version,...data});
   const direct=async (button,data)=>{
     button.disabled=true;
@@ -568,6 +569,14 @@ function showTask(t) {
       modal('Registrar arreglo','<form><label>¿Qué arreglaste?<textarea name="note" maxlength="500" required></textarea></label>'+photoField()+'<button class="primary">Enviar a revisión</button></form>');
       bindForm(async data=>patch({action:'complete',note:data.note,photo:await photoData(data.photo)}));
     },true));
+  }
+  if (canManage()) {
+    const cancel=action('Cancelar tarea',()=>{
+      modal('Cancelar tarea','<p>La tarea saldrá de las listas activas y quedará en el historial.</p><form><label>Motivo (opcional)<textarea name="note" maxlength="500"></textarea></label><button class="danger-action">Confirmar cancelación</button></form>');
+      bindForm(data=>patch({action:'cancel',note:data.note}));
+    });
+    cancel.classList.add('danger-action');
+    buttons.append(cancel);
   }
   if (canManage()&&t.status!=='Hecho') {
     if (t.kind==='reparacion') buttons.append(action('Editar vencimiento',()=>{

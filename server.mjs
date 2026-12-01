@@ -80,7 +80,7 @@ function repairDeadline(value) {
       ||!validDate(value.slice(0,10))||Number(value.slice(11,13))>23||Number(value.slice(14))>59) fail('Ingresá una fecha y hora límite válidas.');
   return value;
 }
-const isOverdue=(task,now)=>task.kind==='reparacion'&&task.status!=='Hecho'&&Boolean(task.deadline)&&Date.parse(task.deadline+'-03:00')<=now;
+const isOverdue=(task,now)=>task.kind==='reparacion'&&!['Hecho','Cancelada'].includes(task.status)&&Boolean(task.deadline)&&Date.parse(task.deadline+'-03:00')<=now;
 const loadTask = id => { const row=one('SELECT body FROM tasks WHERE id=?',id); return row && JSON.parse(row.body); };
 const canSee = (u,t) => Boolean(t && (manager(u) || t.assignee===u.id || t.creator===u.id || t.mentioned?.includes(u.id)));
 const digest = token => createHash('sha256').update(token).digest('hex');
@@ -240,7 +240,7 @@ const app = createServer(async (req,res) => {
       return json({token},201);
     }
     if (path==='/api/alerts' && method==='GET') {
-      const visible=all('SELECT id,task,message,at,seen FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100',user.id).filter(n=>canSee(user,loadTask(n.task)));
+      const visible=all('SELECT id,task,message,at,seen FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100',user.id).filter(n=>{const task=loadTask(n.task);return task?.status!=='Cancelada'&&canSee(user,task);});
       return json(visible);
     }
     if (path.startsWith('/api/alerts/') && method==='PATCH') {
@@ -309,7 +309,7 @@ const app = createServer(async (req,res) => {
       const bedGroup=t=>JSON.stringify([t.room,t.date,t.shift]);
       const bedProgress=new Map();
       for (const task of tasks) {
-        if (task.kind!=='limpieza'||!task.bed) continue;
+        if (task.kind!=='limpieza'||!task.bed||task.status==='Cancelada') continue;
         const key=bedGroup(task);
         const progress=bedProgress.get(key)||[0,0];
         progress[0]+=Number(task.status==='Hecho');
@@ -319,7 +319,7 @@ const app = createServer(async (req,res) => {
       const now=Date.now();
       return json({today:day(),tasks:visible.map(t=>({
         ...t,assigneeName:names.get(t.assignee)||'',overdue:isOverdue(t,now),
-        progress:t.kind==='limpieza'&&t.bed?bedProgress.get(bedGroup(t)):[0,0]
+        progress:t.kind==='limpieza'&&t.bed&&t.status!=='Cancelada'?bedProgress.get(bedGroup(t)):[0,0]
       }))});
     }
     if (path==='/api/tasks'&&method==='POST') {
@@ -361,7 +361,11 @@ const app = createServer(async (req,res) => {
         const t=loadTask(id);
         if (!t || !canSee(user,t)) fail('Tarea no encontrada.',404);
         if (t.version!==data.version) fail('La tarea cambió. Volvé a abrirla.',409);
-        if (data.action==='deadline'&&manager(user)&&t.kind==='reparacion'&&t.status!=='Hecho') {
+        if (t.status==='Cancelada') fail('La tarea ya está cancelada.',409);
+        if (data.action==='cancel'&&manager(user)) {
+          t.status='Cancelada';
+          record(t,user,'Canceló la tarea',clean(data.note));
+        } else if (data.action==='deadline'&&manager(user)&&t.kind==='reparacion'&&t.status!=='Hecho') {
           t.deadline=repairDeadline(data.deadline);
           record(t,user,t.deadline?'Cambió el vencimiento':'Quitó el vencimiento',t.deadline.replace('T',' '));
         } else if (data.action==='assign'&&manager(user)&&t.status!=='Hecho') {

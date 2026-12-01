@@ -677,3 +677,6 @@ body.operations-shell button, body.reception-shell button {
 .reservation-amounts { padding-block: 7px; border-block: 1px solid #deebe5; }
 .reservation-amounts strong { display: block; }
 .reservation-late { color: #8a2029; }
+
+.operations-shell .danger-action { background: #ffeaeb; color: #86232b; border-color: #d38f94; }
+.operations-shell .task-card .tag[data-state="Cancelada"] { background: #ffeaeb; color: #86232b; }

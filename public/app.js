@@ -1,6 +1,11 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const states = ['Pendiente','En curso','Para revisar','Hecho'];
+const menuToggle=$('menu-toggle');
+function setMenu(open) {
+  menuToggle.setAttribute('aria-expanded',String(open));
+}
+menuToggle.onclick=()=>setMenu(menuToggle.getAttribute('aria-expanded')!=='true');
 const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza',mantenimiento:'Mantenimiento'};
 let user, tasks=[], workers=[], today='', page='mine', filter={}, rooms=[];
 const canManage = () => ['admin','recepcion'].includes(user?.role);
@@ -55,13 +60,14 @@ function render() {
   const nav=$('nav');
   const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Cuentas']]:[])];
   nav.replaceChildren(...tabs.map(([value,label])=>{
-    const b=action(label,()=>{page=value;filter={};render();});
+    const b=action(label,()=>{setMenu(false);page=value;filter={};render();});
+    b.dataset.section=value;
     if (value===page) b.setAttribute('aria-current','page');
     return b;
   }));
   if (canManage()) {
     const link=document.createElement('a');
-    link.className='button';link.href='/recepcion';link.textContent='Recepción y caja';nav.append(link);
+    link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='Recepción y caja';nav.append(link);
   }
   const list=$('list'), actions=$('actions');
   $('heading').textContent=tabs.find(([value])=>value===page)[1];
@@ -145,7 +151,7 @@ function cardFor(t) {
   const card=document.createElement('article');
   card.className='card';
   const [done,total]=t.progress;
-  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy" decoding="async"><p class="tag ${t.urgent?'urgent':''}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy" decoding="async"><p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
   card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),true));
   return card;
 }

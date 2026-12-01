@@ -119,3 +119,86 @@ dialog::backdrop { background: #112c23b3; }
   .task-progress div { padding: 9px; }
   #login { margin: 20px auto; }
 }
+
+/* Navegación de Operaciones y Recepción */
+:root { --sidebar-width: 236px; }
+.menu-toggle { margin: 0 0 12px; }
+.sidebar-nav {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.menu-toggle[aria-expanded="false"] + .sidebar-nav { display: none; }
+.sidebar-nav > :is(button,.button) {
+  --section-color: #4b8b70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #d7e0dc;
+  border-radius: 9px;
+  background: #fff;
+  color: #243d36;
+  text-align: left;
+  font-size: .92rem;
+  font-weight: 650;
+}
+.sidebar-nav > :is(button,.button)::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: var(--section-color);
+}
+.sidebar-nav > [data-section="board"],
+.sidebar-nav > [data-section="Calendario"] { --section-color: #5385c2; }
+.sidebar-nav > [data-section="rooms"],
+.sidebar-nav > [data-section="Habitaciones"] { --section-color: #bc813d; }
+.sidebar-nav > [data-section="users"],
+.sidebar-nav > [data-section="Configuración"] { --section-color: #8b67bc; }
+.sidebar-nav > [data-section="reception"],
+.sidebar-nav > [data-section="Reservas"] { --section-color: #367e9e; }
+.sidebar-nav > [data-section="Restaurante"] { --section-color: #c26747; }
+.sidebar-nav > [data-section="Caja"] { --section-color: #398765; }
+.sidebar-nav > [data-section="history"],
+.sidebar-nav > [data-section="Historial"] { --section-color: #697e96; }
+.sidebar-nav > :is([aria-current="page"],[aria-current="true"]) {
+  background: #173e32;
+  border-color: #173e32;
+  color: #fff;
+}
+.task-progress div:nth-child(1) { background: #e7f0fc; border-color: #bdd1eb; color: #284f7f; }
+.task-progress div:nth-child(2) { background: #fff1da; border-color: #ebd0a8; color: #72481e; }
+.task-progress div:nth-child(3) { background: #e1f2e7; border-color: #b5d8c1; color: #275a41; }
+.tag[data-state] { display: inline-block; padding: 4px 9px; border-radius: 6px; background: #e7f0fc; color: #284f7f; }
+.tag[data-state="En curso"], .tag[data-state="Para revisar"] { background: #fff1da; color: #72481e; }
+.tag[data-state="Hecho"] { background: #e1f2e7; color: #275a41; }
+.tag[data-urgent="true"] { background: #fce6e1; color: #8d2c24; }
+
+@media (min-width: 860px) {
+  body:has(#workspace:not([hidden])), body.reception-shell { padding-left: var(--sidebar-width); }
+  body:has(#workspace:not([hidden])) header, .reception-shell header {
+    padding-inline: max(22px, calc((100% - 1080px) / 2));
+  }
+  .menu-toggle { display: none; }
+  .section-navigation .sidebar-nav {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-width);
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: auto;
+    padding: 24px 14px;
+    margin: 0;
+    border-right: 1px solid #d4dfd8;
+    background: #e7eee8;
+  }
+}
+@media (max-width: 859px) {
+  .reception-shell .menu-toggle { margin-top: 10px; color: #173e32; background: #fff; }
+}

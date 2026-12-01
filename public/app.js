@@ -1,0 +1,235 @@
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const states = ['Pendiente','En curso','Para revisar','Hecho'];
+const roles = {admin:'Administración',recepcion:'Recepción',limpieza:'Limpieza',mantenimiento:'Mantenimiento'};
+let user, tasks=[], workers=[], today='', page='mine', filter={}, rooms=[];
+const canManage = () => ['admin','recepcion'].includes(user?.role);
+const roomName = room => /^\d+$/.test(room) ? 'Habitación '+room : room;
+const title = t => roomName(t.room)+(t.kind==='limpieza'?' · Cama '+t.bed:' · Reparación');
+const formatTime = value => new Date(value).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
+async function api(path,method='GET',body) {
+  const response=await fetch('/api/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const data=await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+function action(label, run, primary=false) {
+  const button=document.createElement('button');
+  button.type='button'; button.textContent=label;
+  if (primary) button.className='primary';
+  button.onclick=run;
+  return button;
+}
+function notify(text) { $('notice').textContent=text; }
+async function refresh() {
+  const {tasks:items,today:date}=await api('tasks');
+  tasks=items; today=date;
+  render();
+}
+async function enter(account) {
+  user=account;page='mine';filter={};
+  rooms=await api('rooms');
+  if (canManage()) workers=await api('users');
+  $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;
+  await refresh();
+}
+$('sign-in').onsubmit=async event=>{
+  event.preventDefault();
+  try { await enter(await api('login','POST',Object.fromEntries(new FormData(event.target))));event.target.reset();notify(''); }
+  catch(error) { notify(error.message); }
+};
+$('logout').onclick=async ()=>{
+  try {await api('logout','POST');location.reload();}
+  catch(error) {notify(error.message);}
+};
+const photoFor = room => {
+  const assigned=rooms.find(r=>String(r.number)===room)?.photo;
+  if (assigned) return '/api/photos/'+assigned;
+  return /^\d+$/.test(room)?'/fotos/habitacion.webp':room==='Pileta'?'/fotos/Pileta.webp':room==='Bar Barroco'?'/fotos/Bar.webp':'/fotos/Patio-y-jardin.webp';
+};
+function personOptions(kind, selected='') {
+  const role=kind==='limpieza'?'limpieza':'mantenimiento';
+  return '<option value="">Sin asignar</option>'+workers.filter(w=>w.role===role&&w.active).map(w=>`<option value="${esc(w.id)}" ${w.id===selected?'selected':''}>${esc(w.name)}</option>`).join('');
+}
+function render() {
+  const nav=$('nav');
+  const tabs=[['mine','Mis tareas'],...(canManage()?[['board','Tablero'],['history','Historial'],['rooms','Habitaciones']]:[]),...(user.role==='admin'?[['users','Cuentas']]:[])];
+  nav.replaceChildren(...tabs.map(([value,label])=>{
+    const b=action(label,()=>{page=value;filter={};render();});
+    if (value===page) b.setAttribute('aria-current','page');
+    return b;
+  }));
+  if (canManage()) {
+    const link=document.createElement('a');
+    link.className='button';link.href='/recepcion';link.textContent='Recepción y caja';nav.append(link);
+  }
+  const list=$('list'), actions=$('actions');
+  $('heading').textContent=tabs.find(([value])=>value===page)[1];
+  $('summary').textContent='';
+  list.replaceChildren();actions.replaceChildren();
+  if (page==='rooms') {
+    for (let number=1;number<=20;number++) {
+      const current=rooms.find(r=>r.number===number);
+      const card=document.createElement('article');
+      card.className='card';
+      card.innerHTML=`<h2>Habitación ${number}</h2><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
+      card.append(action('Configurar habitación',()=>{
+        modal('Habitación '+number,'<form><label>Camas separadas por comas<input name="beds" placeholder="A, B, C" value="'+esc(current?.beds.join(', '))+'"></label>'+photoField()+'<button class="primary">Guardar habitación</button></form>');
+        bindForm(async data=>{
+          await api('rooms/'+number,'PUT',{beds:data.beds.split(','),photo:await photoData(data.photo)});
+          rooms=await api('rooms');
+        });
+      }));
+      list.append(card);
+    }
+    return;
+  }
+  if (page==='users') {
+    actions.append(action('Crear cuenta',accountForm,true));
+    for (const w of workers) {
+      const card=document.createElement('article');
+      card.className='card';
+      card.innerHTML=`<h2>${esc(w.name)}</h2><p>${esc(roles[w.role])} · ${w.active?'Activa':'Inactiva'}</p><p>${esc(w.email)}</p>`;
+      if (w.id!==user.id) card.append(action(w.active?'Desactivar':'Reactivar',async ()=>{
+        if (!confirm('¿Cambiar el acceso de '+w.name+'?')) return;
+        try {await api('users/'+w.id,'PATCH',{active:!w.active});workers=await api('users');render();}
+        catch(error){notify(error.message);}
+      }));
+      list.append(card);
+    }
+    return;
+  }
+  actions.append(action('Reportar problema',()=>taskForm('reparacion')));
+  if (canManage()) actions.prepend(action('Asignar limpieza',()=>taskForm('limpieza'),true));
+  let items=tasks.filter(t=>page==='mine'?(t.assignee===user.id || t.creator===user.id && !t.assignee) && (t.status!=='Hecho'||t.date===today):page==='history'?t.status==='Hecho':true);
+  if (page==='mine') {
+    const done=items.filter(t=>t.status==='Hecho').length;
+    $('summary').textContent=`${user.name} · ${items.length-done} por completar · ${done} listas hoy`;
+  } else {
+    const controls=document.createElement('form');
+    controls.innerHTML=`<label>Habitación, sector o responsable<input name="query" type="search" value="${esc(filter.query)}"></label><label>Fecha<input name="date" type="date" value="${esc(filter.date)}"></label><label>Área<select name="kind"><option value="">Todas</option><option value="limpieza">Limpieza</option><option value="reparacion">Mantenimiento</option></select></label><button>Filtrar</button>`;
+    controls.elements.kind.value=filter.kind||'';
+    controls.onsubmit=event=>{event.preventDefault();filter=Object.fromEntries(new FormData(controls));render();};
+    actions.append(controls);
+    items=items.filter(t=>(!filter.query||[t.room,roomName(t.room),t.assigneeName,t.details].join(' ').toLowerCase().includes(filter.query.toLowerCase()))&&(!filter.date||t.date===filter.date)&&(!filter.kind||t.kind===filter.kind));
+  }
+  items.sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(b.date===today)-Number(a.date===today)||states.indexOf(a.status)-states.indexOf(b.status));
+  if (!items.length) {list.textContent='No hay tareas para mostrar.';return;}
+  if (page==='board') {
+    for (const status of states) {
+      const group=document.createElement('section');
+      group.className='group';
+      const heading=document.createElement('h2'); heading.textContent=status;group.append(heading);
+      group.append(...items.filter(t=>t.status===status).map(cardFor));list.append(group);
+    }
+  } else list.append(...items.map(cardFor));
+}
+function cardFor(t) {
+  const card=document.createElement('article');
+  card.className='card';
+  const [done,total]=t.progress;
+  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy"><p class="tag ${t.urgent?'urgent':''}">${t.urgent?'Urgente · ':''}${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.append(action('Abrir tarea',()=>showTask(t),true));
+  return card;
+}
+function modal(title, content) {
+  $('form-area').innerHTML=`<h2>${esc(title)}</h2>`+content;
+  $('error').textContent='';
+  if (!$('modal').open) $('modal').showModal();
+}
+$('close').onclick=()=>$('modal').close();
+function bindForm(send) {
+  const form=$('form-area').querySelector('form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const data=Object.fromEntries(new FormData(form));
+    const button=form.querySelector('button');
+    button.disabled=true;
+    $('error').textContent='';
+    try {await send(data);$('modal').close();await refresh();notify('Cambios guardados.');}
+    catch(error){$('error').textContent=error.message;}
+    finally {button.disabled=false;}
+  };
+}
+const photoField=(required=false)=>`<label>Foto <input type="file" name="photo" accept="image/*" ${required?'required':''}></label>`;
+async function photoData(file) {
+  if (!file?.size) return undefined;
+  if (file.size>25_000_000) throw Error('Elegí una foto de menos de 25 MB.');
+  const bitmap=await createImageBitmap(file).catch(()=>{throw Error('No pudimos abrir la foto. Probá con JPG, PNG o WebP.');});
+  const scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg',.83);
+}
+function taskForm(kind, related) {
+  const bed=kind==='limpieza', id=crypto.randomUUID();
+  const choices=[...Array.from({length:20},(_,i)=>String(i+1)),...(!bed?['Pileta','Predio','Bar Barroco','Otro sector']:[])];
+  modal(bed?'Asignar limpieza':'Reportar problema',`<form><label>Habitación o sector<select name="room">${choices.map(r=>`<option value="${r}" ${related?.room===r?'selected':''}>${roomName(r)}</option>`).join('')}</select></label>
+  ${bed?'<label>Cama<input name="bed" list="bed-list" placeholder="Ej. A" maxlength="40" required><datalist id="bed-list"></datalist></label><label>Fecha<input type="date" name="date" value="'+today+'" required></label><label>Turno<select name="shift"><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>':'<label>Ubicación exacta y qué pasó<textarea name="details" maxlength="500" required></textarea></label>'+photoField(true)}
+  <label class="inline"><input type="checkbox" name="urgent"> Urgente</label>
+  ${canManage()?'<label>Responsable<select name="assignee">'+personOptions(kind)+'</select></label>':''}
+  <button class="primary">Guardar tarea</button></form>`);
+  if (bed) {
+    const roomField=$('form-area').querySelector('[name=room]');
+    const updateBeds=()=>{
+      const beds=rooms.find(r=>String(r.number)===roomField.value)?.beds||[];
+      $('bed-list').innerHTML=beds.map(value=>'<option value="'+esc(value)+'"></option>').join('');
+    };
+    roomField.onchange=updateBeds;
+    updateBeds();
+  }
+  bindForm(async data=>api('tasks','POST',{...data,id,kind,linked:related?.id,urgent:data.urgent==='on',photo:await photoData(data.photo)}));
+}
+function showTask(t) {
+  const mayAct=canManage()||t.assignee===user.id;
+  const open=states.slice(0,2).includes(t.status);
+  modal(title(t),`<p>${esc(t.status)} · ${esc(t.assigneeName||'Sin asignar')}</p>
+  ${t.details?'<p>'+esc(t.details)+'</p>':''}
+  ${t.kind==='limpieza'?'<ol><li>Retirá la ropa usada.</li><li>Cambiá sábanas y fundas.</li><li>Revisá faltantes o daños.</li></ol>':''}
+  ${t.before?'<img class="photo" src="/api/photos/'+esc(t.before)+'" alt="Foto del problema">':''}
+  ${t.after?'<img class="photo" src="/api/photos/'+esc(t.after)+'" alt="Foto del trabajo realizado">':''}
+  <div class="buttons" id="task-buttons"></div>
+  <h3>Historial</h3><ul>${t.events.map(e=>`<li>${esc(formatTime(e.at))} · ${esc(e.actor)} · ${esc(e.action)} ${esc(e.note)}</li>`).join('')}</ul>`);
+  const buttons=$('task-buttons');
+  const patch=(data)=>api('tasks/'+t.id,'PATCH',{version:t.version,...data});
+  const direct=async (button,data)=>{
+    button.disabled=true;
+    try {await patch(data);$('modal').close();await refresh();notify('Cambios guardados.');}
+    catch(error){$('error').textContent=error.message;}
+    finally {button.disabled=false;}
+  };
+  if (mayAct&&open) {
+    if (t.status==='Pendiente') buttons.append(action('Iniciar',event=>direct(event.currentTarget,{action:'start'})));
+    if (t.kind==='limpieza') {
+      buttons.append(action('Marcar cama lista',event=>direct(event.currentTarget,{action:'complete'}),true));
+      buttons.append(action('Reportar problema',()=>taskForm('reparacion',t)));
+    } else buttons.append(action('Registrar arreglo',()=>{
+      modal('Registrar arreglo','<form><label>¿Qué arreglaste?<textarea name="note" maxlength="500" required></textarea></label>'+photoField()+'<button class="primary">Enviar a revisión</button></form>');
+      bindForm(async data=>patch({action:'complete',note:data.note,photo:await photoData(data.photo)}));
+    },true));
+  }
+  if (canManage()&&t.status!=='Hecho') {
+    buttons.append(action('Asignar o reasignar',()=>{
+      modal('Asignación','<form><label>Responsable<select name="assignee">'+personOptions(t.kind,t.assignee)+'</select></label><button class="primary">Guardar asignación</button></form>');
+      bindForm(data=>patch({action:'assign',assignee:data.assignee}));
+    }));
+    if (t.status==='Para revisar') {
+      buttons.append(action('Cerrar reparación',event=>direct(event.currentTarget,{action:'approve'}),true));
+      buttons.append(action('Devolver',()=>{
+        modal('Devolver tarea','<form><label>Motivo<textarea name="note" maxlength="500" required></textarea></label><button>Devolver</button></form>');
+        bindForm(data=>patch({action:'return',note:data.note}));
+      }));
+    }
+  }
+}
+function accountForm() {
+  modal('Crear cuenta','<form><label>Nombre<input name="name" required></label><label>Correo<input name="email" type="email" required></label><label>Rol<select name="role">'+Object.entries(roles).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')+'</select></label><label>Contraseña inicial<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><button class="primary">Crear cuenta</button></form>');
+  bindForm(async data=>{await api('users','POST',data);workers=await api('users');});
+}
+try { await enter(await api('me')); } catch { $('login').hidden=false; }
+setInterval(async ()=>{
+  if (!user || document.hidden || $('modal').open || $('actions').contains(document.activeElement)) return;
+  try { await refresh(); } catch {}
+}, 7000);

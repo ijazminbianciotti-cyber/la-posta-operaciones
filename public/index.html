@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>La Posta del Jesuita · Operaciones</title>
+<link rel="stylesheet" href="/theme.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><span>LA POSTA DEL JESUITA</span><button id="logout" hidden>Cerrar sesión</button></header>
+<main>
+<section id="login" hidden>
+<h1>Entrá a tu turno</h1>
+<form id="sign-in">
+<label>Correo<input name="email" type="email" autocomplete="username" required></label>
+<label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="primary">Entrar</button>
+</form>
+</section>
+<section id="workspace" hidden>
+<nav id="nav"></nav>
+<h1 id="heading">Mis tareas</h1>
+<p id="summary"></p>
+<div id="actions"></div>
+<div id="list"></div>
+</section>
+<p id="notice" role="status"></p>
+</main>
+<dialog id="modal"><button type="button" id="close">Cerrar</button><div id="form-area"></div><p id="error" role="alert"></p></dialog>
+</body></html>

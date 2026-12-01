@@ -1,0 +1,249 @@
+import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const home = process.env.DATA_DIR || './data';
+mkdirSync(home, { recursive: true, mode: 0o700 });
+const db = new DatabaseSync(join(home, 'posta.sqlite'));
+db.exec(`
+  PRAGMA journal_mode=WAL;
+  PRAGMA busy_timeout=5000;
+  CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, password TEXT, active INTEGER DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, task TEXT, mime TEXT, bytes BLOB);
+  CREATE TABLE IF NOT EXISTS rooms (number INTEGER PRIMARY KEY, beds TEXT, photo TEXT);
+  CREATE TABLE IF NOT EXISTS reception (id INTEGER PRIMARY KEY, version INTEGER, body TEXT);
+  INSERT OR IGNORE INTO reception VALUES (1,0,'{"version":1,"stays":[],"sales":[],"moves":[],"closures":[],"capacities":{}}');
+`);
+const roles = ['admin','recepcion','limpieza','mantenimiento'];
+const allowedImages = ['image/jpeg','image/png','image/webp'];
+const exec = (sql, ...args) => db.prepare(sql).run(...args);
+const one = (sql, ...args) => db.prepare(sql).get(...args);
+const all = (sql, ...args) => db.prepare(sql).all(...args);
+const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+const clean = (s, max = 500) => typeof s === 'string' ? s.trim().slice(0,max) : '';
+const hash = (password, salt = randomBytes(16).toString('hex')) => salt + ':' + scryptSync(password,salt,32).toString('hex');
+const manager = u => ['admin','recepcion'].includes(u.role);
+const publicUser = ({id,email,name,role,active}) => ({id,email,name,role,active});
+const userCols = 'id,email,name,role,active';
+const day = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short'}).format(new Date());
+function createUser(data) {
+  const email = clean(data.email,150).toLowerCase();
+  const name = clean(data.name,100);
+  if (!email.includes('@') || !name || !roles.includes(data.role) || typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 128) fail('Ingresá nombre, correo, rol y una contraseña de 12 a 128 caracteres.');
+  if (one('SELECT id FROM users WHERE email=?',email)) fail('Ya existe una cuenta con ese correo.',409);
+  exec('INSERT INTO users(id,email,name,role,password) VALUES(?,?,?,?,?)',randomUUID(),email,name,data.role,hash(data.password));
+}
+if (!one('SELECT id FROM users LIMIT 1')) {
+  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) throw Error('Definí ADMIN_EMAIL y ADMIN_PASSWORD para crear la primera cuenta.');
+  createUser({name:'Administración',email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD,role:'admin'});
+}
+async function read(req) {
+  if (!req.headers['content-type']?.startsWith('application/json')) fail('Se esperaba JSON.',415);
+  const chunks=[]; let size=0;
+  for await (const chunk of req) {
+    size+=chunk.length;
+    if (size>6_000_000) fail('El archivo es demasiado grande.',413);
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks)); } catch { fail('Datos inválidos.'); }
+}
+const cookie = req => /(?:^|;\s*)posta=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1] || '';
+const sessionCookie = (token, age) => 'posta='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(process.env.COOKIE_SECURE==='1'?'; Secure':'');
+const userFor = req => one('SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.token=? AND s.expires>? AND u.active=1',cookie(req),Date.now());
+const loadTask = id => { const row=one('SELECT body FROM tasks WHERE id=?',id); return row && JSON.parse(row.body); };
+const canSee = (u,t) => manager(u) || t.assignee===u.id || t.creator===u.id;
+function photo(data, task) {
+  if (!data) return null;
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(data);
+  if (!match || !allowedImages.includes(match[1])) fail('Adjuntá una foto JPG, PNG o WebP.');
+  const bytes=Buffer.from(match[2],'base64');
+  const valid = match[1]==='image/jpeg' ? bytes[0]===255&&bytes[1]===216 : match[1]==='image/png' ? bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) : bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+  if (!valid || bytes.length>3_500_000) fail('La foto es inválida o demasiado grande.');
+  const id=randomUUID();
+  exec('INSERT INTO photos VALUES(?,?,?,?)',id,task,match[1],bytes);
+  return id;
+}
+function assignee(id, kind) {
+  if (!id) return '';
+  const worker=one('SELECT role FROM users WHERE id=? AND active=1',id);
+  if (!worker || worker.role !== (kind==='limpieza'?'limpieza':'mantenimiento')) fail('Elegí un trabajador activo del área.');
+  return id;
+}
+function record(task,user,action,note='') {
+  task.events.push({actor:user.name,uid:user.id,at:new Date().toISOString(),action,note});
+}
+function transaction(work) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const result=work(); db.exec('COMMIT'); return result; }
+  catch(error) { db.exec('ROLLBACK'); throw error; }
+}
+const attempts = new Map();
+const app = createServer(async (req,res) => {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Referrer-Policy','no-referrer');
+  const json = (data,status=200) => { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data)); };
+  try {
+    const path = new URL(req.url,'http://localhost').pathname;
+    const method=req.method;
+    const user=userFor(req);
+    if (['POST','PUT','PATCH'].includes(method) && req.headers['sec-fetch-site']==='cross-site') fail('Solicitud externa rechazada.',403);
+    if (path==='/api/login'&&method==='POST') {
+      const ip=req.socket.remoteAddress;
+      const previous=attempts.get(ip);
+      const bucket=previous?.until>Date.now()?previous:{count:0,until:Date.now()+60_000};
+      if (bucket.count>=12) fail('Probá de nuevo en un minuto.',429);
+      attempts.set(ip,bucket); bucket.count++;
+      const data=await read(req);
+      const account=one('SELECT * FROM users WHERE email=?',clean(data.email,150).toLowerCase());
+      const stored=account?.password || hash('invalid placeholder','0'.repeat(32));
+      const candidate=hash(typeof data.password==='string'?data.password.slice(0,129):'',stored.split(':')[0]);
+      if (!timingSafeEqual(Buffer.from(stored),Buffer.from(candidate)) || !account?.active) fail('Correo o contraseña incorrectos.',401);
+      attempts.delete(ip);
+      const token=randomBytes(32).toString('hex');
+      exec('DELETE FROM sessions WHERE expires<=?',Date.now());
+      exec('INSERT INTO sessions VALUES(?,?,?)',token,account.id,Date.now()+43_200_000);
+      res.setHeader('Set-Cookie',sessionCookie(token,43200));
+      return json(publicUser(account));
+    }
+    if (path==='/api/logout'&&method==='POST') {
+      exec('DELETE FROM sessions WHERE token=?',cookie(req));
+      res.setHeader('Set-Cookie',sessionCookie('',0)); return json({});
+    }
+    if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
+    if (path==='/api/me'&&method==='GET') return json(publicUser(user));
+    if (path==='/api/users') {
+      if (!manager(user)) fail('Sin permiso.',403);
+      if (method==='GET') return json(all('SELECT '+userCols+' FROM users ORDER BY name'));
+      if (method==='POST'&&user.role==='admin') {createUser(await read(req));return json({},201);}
+    }
+    if (path.startsWith('/api/users/')&&method==='PATCH'&&user.role==='admin') {
+      const id=path.split('/').at(-1);
+      const data=await read(req);
+      if (id===user.id || typeof data.active!=='boolean') fail('No se puede cambiar esta cuenta.');
+      transaction(()=> {
+        exec('UPDATE users SET active=? WHERE id=?',Number(data.active),id);
+        if (!data.active) exec('DELETE FROM sessions WHERE uid=?',id);
+      });
+      return json({});
+    }
+    if (path==='/api/rooms'&&method==='GET') {
+      return json(all('SELECT number,beds,photo FROM rooms').map(r=>({...r,beds:JSON.parse(r.beds)})));
+    }
+    if (path.startsWith('/api/rooms/')&&method==='PUT') {
+      if (!manager(user)) fail('Sin permiso.',403);
+      const number=Number(path.split('/').at(-1)), data=await read(req);
+      if (!Number.isInteger(number)||number<1||number>20||!Array.isArray(data.beds)) fail('Habitación inválida.');
+      const beds=[...new Set(data.beds.map(b=>clean(b,30)).filter(Boolean))];
+      if (beds.length>20) fail('Ingresá hasta 20 camas.');
+      transaction(()=>{
+        const current=one('SELECT photo FROM rooms WHERE number=?',number)?.photo||null;
+        const image=photo(data.photo,'room:'+number)||current;
+        exec('INSERT INTO rooms VALUES(?,?,?) ON CONFLICT(number) DO UPDATE SET beds=excluded.beds, photo=excluded.photo',number,JSON.stringify(beds),image);
+        if (current&&image!==current) exec('DELETE FROM photos WHERE id=?',current);
+      });
+      return json({});
+    }
+    if (path==='/api/tasks'&&method==='GET') {
+      const tasks=all('SELECT body FROM tasks').map(r=>JSON.parse(r.body));
+      const visible=tasks.filter(t=>canSee(user,t));
+      const names=new Map(all('SELECT id,name FROM users').map(a=>[a.id,a.name]));
+      return json({today:day(),tasks:visible.map(t=>{
+        const beds=tasks.filter(b=>t.kind==='limpieza'&&b.kind==='limpieza'&&b.room===t.room&&b.date===t.date&&b.shift===t.shift);
+        return {...t,assigneeName:names.get(t.assignee)||'',progress:[beds.filter(b=>b.status==='Hecho').length,beds.length]};
+      })});
+    }
+    if (path==='/api/tasks'&&method==='POST') {
+      const data=await read(req);
+      const kind=data.kind;
+      if (!['limpieza','reparacion'].includes(kind)||(kind==='limpieza'&&!manager(user))) fail('No podés crear esta tarea.',403);
+      const room=clean(data.room,60), details=clean(data.details), bed=clean(data.bed,40), date=clean(data.date,10), shift=clean(data.shift,30);
+      if (!room || (kind==='limpieza'&&(!bed||!shift||!/^\d{4}-\d{2}-\d{2}$/.test(date))) || (kind==='reparacion'&&(!details||!data.photo))) fail('Completá los datos de la tarea y adjuntá foto para reparaciones.');
+      const id=clean(data.id,36);
+      if (!/^[a-f0-9-]{36}$/.test(id)) fail('Identificador inválido.');
+      return json(transaction(()=>{
+        const existing=loadTask(id);
+        if (existing) {
+          if (existing.creator!==user.id) fail('Sin permiso.',403);
+          return existing;
+        }
+        const linked=clean(data.linked,36);
+        if (linked) {
+          const related=loadTask(linked);
+          if (!related || !canSee(user,related)) fail('No se encontró la tarea vinculada.',404);
+        }
+        const task={id,kind,room,bed,date:date||day(),shift,details,linked,urgent:data.urgent===true,assignee:manager(user)?assignee(data.assignee,kind):'',creator:user.id,status:'Pendiente',version:1,events:[]};
+        task.before=photo(data.photo,id);
+        record(task,user,'Creó la tarea');
+        exec('INSERT INTO tasks VALUES(?,?)',id,JSON.stringify(task));
+        return task;
+      }),201);
+    }
+    if (path.startsWith('/api/tasks/')&&method==='PATCH') {
+      const id=path.split('/').at(-1), data=await read(req);
+      return json(transaction(()=>{
+        const t=loadTask(id);
+        if (!t || !canSee(user,t)) fail('Tarea no encontrada.',404);
+        if (t.version!==data.version) fail('La tarea cambió. Volvé a abrirla.',409);
+        if (data.action==='assign'&&manager(user)&&t.status!=='Hecho') {
+          t.assignee=assignee(data.assignee,t.kind); record(t,user,'Cambió la asignación',one('SELECT name FROM users WHERE id=?',t.assignee)?.name||'Sin asignar');
+        } else if (data.action==='start'&&t.status==='Pendiente'&&(t.assignee===user.id||manager(user))) {
+          t.status='En curso'; record(t,user,'Inició la tarea');
+        } else if (data.action==='complete'&&['Pendiente','En curso'].includes(t.status)&&(t.assignee===user.id||manager(user))) {
+          const note=clean(data.note);
+          if (t.kind==='reparacion'&&!note) fail('Contá qué se arregló.');
+          t.after=photo(data.photo,t.id);
+          t.status=t.kind==='reparacion'?'Para revisar':'Hecho';
+          record(t,user,t.kind==='reparacion'?'Registró el arreglo':'Marcó la cama lista',note);
+        } else if (manager(user)&&t.status==='Para revisar'&&['approve','return'].includes(data.action)) {
+          const note=clean(data.note);
+          if (data.action==='return'&&!note) fail('Ingresá el motivo.');
+          t.status=data.action==='approve'?'Hecho':'En curso'; record(t,user,data.action==='approve'?'Cerró la reparación':'Devolvió la reparación',note);
+        } else fail('No podés ejecutar esta acción.',403);
+        t.version++;exec('UPDATE tasks SET body=? WHERE id=?',JSON.stringify(t),id);
+        return t;
+      }));
+    }
+    if (path.startsWith('/api/photos/')&&method==='GET') {
+      const row=one('SELECT * FROM photos WHERE id=?',path.split('/').at(-1));
+      if (!row || (!row.task.startsWith('room:') && !canSee(user,loadTask(row.task)))) fail('Foto no encontrada.',404);
+      res.writeHead(200,{'Content-Type':row.mime});return res.end(row.bytes);
+    }
+    if (path==='/api/reception') {
+      if (!manager(user)) fail('Sin permiso.',403);
+      if (method==='GET') {
+        const row=one('SELECT version,body FROM reception WHERE id=1');
+        return json({version:row.version,data:JSON.parse(row.body)});
+      }
+      if (method==='PUT') {
+        const {version,data,importOnly}=await read(req);
+        validateReception(data);
+        if (importOnly&&one('SELECT version FROM reception WHERE id=1').version!==0) fail('Ya existen datos compartidos. Conservá ambos respaldos y revisalos antes de importar.',409);
+        if (!exec('UPDATE reception SET body=?,version=version+1 WHERE id=1 AND version=?',JSON.stringify(data),version).changes) fail('Otro turno guardó cambios. Recargá antes de volver a guardar.',409);
+        return json({version:version+1});
+      }
+    }
+    if (path.startsWith('/api/')) fail('Ruta no disponible.',404);
+    if (method!=='GET') fail('Método inválido.',405);
+    if (path==='/recepcion' && (!user||!manager(user))) {res.writeHead(302,{Location:'/'});return res.end();}
+    const file=path==='/'?'public/index.html':path==='/recepcion'?'recepcion.html':/^\/(?:app\.js|theme\.css|fotos\/[\w-]+\.webp)$/.test(path)?'public'+path:null;
+    if (!file) fail('Página no encontrada.',404);
+    const mime=file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'image/webp';
+    res.writeHead(200,{'Content-Type':mime});
+    res.end(readFileSync(new URL(file,import.meta.url)));
+  } catch(error) {
+    if (!error.status) console.error(error);
+    if (!res.headersSent) json({error:error.status?error.message:'No pudimos guardar o leer los datos.'},error.status||500);
+    else res.end();
+  }
+});
+function validateReception(d) {
+  if (d?.version!==1 || !d.capacities || Array.isArray(d.capacities) || typeof d.capacities!=='object' || !['stays','sales','moves','closures'].every(k=>Array.isArray(d[k]))) fail('El respaldo de recepción no tiene el formato esperado.');
+  const validRow=r=>r && Number.isSafeInteger(r.amount)&&typeof r.date==='string';
+  if (!d.stays.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&typeof s.status==='string'&&typeof s.from==='string'&&typeof s.to==='string'&&Number.isInteger(s.room)&&s.room>=1&&s.room<=20&&['rate','extra','discount'].every(k=>Number.isSafeInteger(s[k]))&&['payments','charges'].every(k=>Array.isArray(s[k])&&s[k].every(validRow))) || !d.sales.every(validRow) || !d.moves.every(validRow) || !d.closures.every(c=>c&&typeof c.date==='string'&&['opening','count','expected'].every(k=>Number.isSafeInteger(c[k])))) fail('El archivo contiene registros inválidos.');
+}
+app.listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1',()=>console.log('La Posta · Operaciones disponible'));

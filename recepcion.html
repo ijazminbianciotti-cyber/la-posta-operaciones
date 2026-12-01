@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
+</style></head>
+<body><header><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1><a href="/" style="color:inherit">Volver a Mis tareas</a><nav aria-label="Secciones" id="nav"></nav></header><main><div id="notice" role="status"></div><div id="view"></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
+<script>
+'use strict';
+const key = 'posta-recepcion-v1';
+const rooms = Array.from({length:20}, (_, i) => i + 1);
+const methods = ['Efectivo','Transferencia','Tarjeta'];
+const states = ['Pendiente','Confirmada','En estadía','Finalizada','Cancelada'];
+const sections = ['Habitaciones','Reservas','Restaurante','Caja','Historial','Configuración'];
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = cents => (cents / 100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
+const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Cordoba'}).format(new Date());
+const dateText = date => date?.split('-').reverse().join('/') || '—';
+const nights = (from,to) => (Date.parse(to)-Date.parse(from))/86400000;
+const cents = value => Math.round(Number(value) * 100);
+const sum = rows => rows.reduce((total,row) => total+row.amount,0);
+const active = stay => states.slice(0,3).includes(stay.status);
+const byStay = id => db.stays.find(stay => stay.id === id);
+function total(stay) {
+  return nights(stay.from,stay.to)*stay.rate + stay.extra - stay.discount + sum(stay.charges);
+}
+function balance(stay) { return total(stay)-sum(stay.payments); }
+function free(room,from,to,except) {
+  return !db.stays.some(s => active(s) && s.id !== except && s.room === room && from < s.to && to > s.from);
+}
+const empty = () => ({version:1,stays:[],sales:[],moves:[],closures:[],capacities:{}});
+let db = empty(), blocked = false;
+let page = 'Habitaciones', focusDate = today(), cashDate = today(), query = '';
+let dataVersion = 0;
+let saving = false;
+async function reception(method='GET',body) {
+  const res=await fetch('/api/reception',{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const result=await res.json();
+  if (!res.ok) throw Error(result.error);
+  return result;
+}
+async function save(mutator,importOnly=false) {
+  if (blocked || saving) throw Error('Esperá a que termine la carga o el guardado.');
+  saving=true;
+  try {
+    const next=structuredClone(db);
+    mutator(next);
+    const result=await reception('PUT',{version:dataVersion,data:next,importOnly});
+    dataVersion=result.version;
+    db=next;
+  } finally { saving=false; }
+}
+async function importBackup(file) {
+  const data=file?JSON.parse(await file.text()):JSON.parse(localStorage.getItem(key)||'null');
+  if (!data) throw Error('No hay un respaldo local en este navegador. Seleccioná un archivo JSON.');
+  if (!confirm('¿Importar el respaldo a la recepción compartida? Solo se admite si la base aún está vacía.')) return;
+  await save(next=>Object.assign(next,data),true);
+  render();
+  $('notice').textContent='Respaldo importado.';
+}
+const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+const btn = (label,action,value='',primary=false) => '<button type="button" class="'+(primary?'primary':'')+'" data-action="'+action+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
+const input = (label,name,value='',attrs='') => '<label>'+esc(label)+'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'></label>';
+const select = (label,name,values,current) => '<label>'+esc(label)+'<select name="'+name+'">'+values.map(item=> {
+  const [value,title] = Array.isArray(item)?item:[item,item];
+  return '<option value="'+esc(value)+'" '+(String(value)===String(current)?'selected':'')+'>'+esc(title)+'</option>';
+}).join('')+'</select></label>';
+const amountField = (label,name,value=0) => input(label,name,value/100,'type="number" step="0.01" min="0" max="999999999" required');
+const dayField = (label,name,value=today()) => input(label,name,value,'type="date" required');
+const table = (heads,rows,emptyText) => rows.length ? '<div class="table"><table><thead><tr>'+heads.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' : '<p class="muted">'+esc(emptyText)+'</p>';
+function metrics(items) {return '<div class="metrics">'+items.map(([label,v])=>'<div><small>'+esc(label)+'</small><br><strong>'+money(v)+'</strong></div>').join('')+'</div>';}
+function render() {
+  $('nav').innerHTML=sections.map(s=>'<button type="button" data-action="page" data-value="'+s+'" aria-current="'+(s===page)+'">'+s+'</button>').join('');
+  const views={Habitaciones:roomView,Reservas:()=>listView(false),Restaurante:restaurantView,Caja:cashView,Historial:()=>listView(true),Configuración:settingsView};
+  $('view').innerHTML=views[page]();
+  if (blocked) $('notice').textContent='No se pudo leer el registro local.';
+}
+function roomView() {
+  const cards=rooms.map(room=>{
+    const stay=db.stays.find(s=>s.room===room && active(s) && s.from<=focusDate && focusDate<s.to);
+    return '<button type="button" class="card '+(stay?(stay.status==='En estadía'?'occupied':'reserved'):'')+'" data-action="'+(stay?'detail':'new')+'" data-value="'+esc(stay?.id ?? room)+'"><small>Habitación '+room+'</small><strong>'+esc(stay?.name || 'Disponible')+'</strong>'+(stay?'<small>'+esc(stay.status)+' · '+dateText(stay.from)+' al '+dateText(stay.to)+'</small><small>Total '+money(total(stay))+'<br>Abonado '+money(sum(stay.payments))+'<br>Pendiente '+money(balance(stay))+'</small>':'<small>Crear reserva</small>')+'</button>';
+  });
+  return '<div class="bar"><h2>Habitaciones</h2><div class="actions"><label>Fecha de ocupación<input id="focusDate" type="date" value="'+focusDate+'"></label>'+btn('Nueva reserva','new','',true)+'</div></div><div class="grid">'+cards.join('')+'</div>';
+}
+function listView(history) {
+  const stays=db.stays.filter(s=>active(s)!==history).sort((a,b)=>history?b.to.localeCompare(a.to):a.from.localeCompare(b.from));
+  return '<div class="bar"><h2>'+(history?'Historial de estadías':'Reservas')+'</h2>'+(history?'':btn('Nueva reserva','new','',true))+'</div><label>Buscar por huésped, habitación o fecha<input id="search" value="'+esc(query)+'" placeholder="Ej. Habitación 12 · 05/12/2026"></label><section class="panel" id="stayList">'+stayRows(stays,query)+'</section>';
+}
+function stayRows(stays,term) {
+  const words=term.toLocaleLowerCase('es').trim().split(/\s+/);
+  return table(['Habitación','Huésped','Entrada y salida','Estado','Pendiente',''],stays.filter(s=>{
+    const searchable=[s.name,'habitación',s.room,s.from,s.to,dateText(s.from),dateText(s.to),s.status].join(' ').toLocaleLowerCase('es');
+    return words.every(word=>searchable.includes(word));
+  }).map(s=>[s.room,esc(s.name),dateText(s.from)+' a '+dateText(s.to),esc(s.status),money(balance(s)),btn('Abrir','detail',s.id)]),'No hay estadías para mostrar.');
+}
+function restaurantView() {
+  const sales=db.sales.slice().reverse();
+  const charges=db.stays.flatMap(s=>s.charges.map(c=>({...c,room:s.room}))).sort((a,b)=>b.date.localeCompare(a.date));
+  return '<div class="bar"><h2>Restaurante</h2><div class="actions">'+btn('Cargar a habitación','charge','',true)+btn('Venta al público','sale')+'</div></div><section class="panel"><h3>Consumos de huéspedes</h3>'+table(['Fecha','Habitación','Detalle','Importe'],charges.map(c=>[dateText(c.date),c.room,esc(c.description),money(c.amount)]),'Todavía no hay consumos.')+'</section><section class="panel"><h3>Ventas al público</h3>'+table(['Fecha','Detalle','Medio de pago','Importe'],sales.map(s=>[dateText(s.date),esc(s.description),esc(s.method),money(s.amount)]),'Todavía no hay ventas.')+'</section>';
+}
+function ledger(date) {
+  const paid=db.stays.flatMap(s=>s.payments.map(p=>({...p,description:'Cobro · Hab. '+s.room+' · '+s.name})));
+  return [...paid,...db.sales.map(s=>({...s,description:'Restaurante · '+s.description})),...db.moves].filter(m=>m.date===date);
+}
+function net(rows,method) { return sum(rows.filter(row=>row.method===method)); }
+function cashView() {
+  const rows=ledger(cashDate);
+  const closing=db.closures.find(c=>c.date===cashDate);
+  return '<div class="bar"><h2>Caja diaria</h2><label>Fecha<input id="cashDate" type="date" value="'+cashDate+'"></label></div>'+metrics(methods.map(method=>[method+' neto',net(rows,method)]))+'<section class="panel"><div class="bar"><h3>Movimientos</h3><div class="actions">'+btn('Registrar gasto','expense')+btn(closing?'Actualizar cierre':'Cerrar caja','close','',true)+'</div></div>'+table(['Detalle','Medio de pago','Importe'],rows.map(r=>[esc(r.description),esc(r.method),money(r.amount)]),'Sin movimientos en esta fecha.')+'</section><section class="panel"><h3>Historial de cierres</h3>'+table(['Fecha','Fondo inicial','Esperado','Contado','Diferencia'],db.closures.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(c=>[dateText(c.date),money(c.opening),money(c.expected),money(c.count),money(c.count-c.expected)+(c.expected!==c.opening+net(ledger(c.date),'Efectivo')?' · Revisar cierre':'')]),'Todavía no hay cierres guardados.')+'</section>';
+}
+function settingsView() {
+  return '<h2>Configuración</h2><section class="panel"><h3>Importar respaldo</h3><label>Archivo JSON<input id="backup-file" type="file" accept=".json,application/json"></label><button type="button" data-action="import-local">Importar datos de este navegador</button></section><section class="panel"><h3>Capacidad de habitaciones</h3><p>Ingresá la capacidad de cada habitación para que se tenga en cuenta al reservar. Un campo vacío indica capacidad sin configurar.</p><form id="capacities"><div class="fields">'+rooms.map(r=>input('Habitación '+r,'r'+r,db.capacities[r]??'','type="number" min="1" max="99" step="1"')).join('')+'</div><div class="actions"><button class="primary">Guardar capacidades</button></div></form></section><section class="panel"><h3>Copia de seguridad</h3><p>Guardá una copia privada de los registros de este navegador.</p>'+btn('Descargar copia JSON','backup')+'</section>';
+}
+function dialog(title,content,handler) {
+  const d=$('modal');
+  d.innerHTML='<div class="bar"><h2 id="modal-title">'+esc(title)+'</h2>'+btn('Cerrar','dismiss')+'</div>'+content;
+  if (!d.open) d.showModal();
+  const f=d.querySelector('form');
+  if (handler && f) f.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const status=d.querySelector('[role=alert]');
+    try { await handler(Object.fromEntries(new FormData(f))); }
+    catch(error) { status.textContent=error.message; }
+  });
+}
+function form(fields,label) {return '<form><div class="fields">'+fields+'</div><p role="alert"></p><div class="actions"><button class="primary">'+esc(label)+'</button></div></form>';}
+function reservation(room,stay) {
+  const s=stay || {};
+  const from=s.from || focusDate;
+  const to=s.to || new Date(Date.parse(from)+86400000).toISOString().slice(0,10);
+  const roomOptions=rooms.map(r=>[r,'Habitación '+r+(db.capacities[r]?' · hasta '+db.capacities[r]+' huéspedes':'')]);
+  dialog(stay?'Editar reserva':'Nueva reserva',form(
+    input('Nombre y apellido','name',s.name,'required maxlength="120"')+
+    dayField('Entrada','from',from)+dayField('Salida','to',to)+input('Hora estimada de llegada','arrival',s.arrival,'type="time"')+
+    input('Teléfono o WhatsApp','phone',s.phone,'type="tel" maxlength="40"')+
+    input('Correo','email',s.email,'type="email" maxlength="150"')+
+    input('Documento opcional','document',s.document,'maxlength="40"')+
+    input('Adultos','adults',s.adults??1,'type="number" min="1" max="99" required')+
+    input('Menores','children',s.children??0,'type="number" min="0" max="99" required')+
+    input('Bebés','babies',s.babies??0,'type="number" min="0" max="99" required')+
+    select('Habitación','room',roomOptions,s.room||room||1)+
+    select('Origen','source',['WhatsApp','Teléfono','Recepción','Booking','Despegar','Otro'],s.source)+
+    select('Estado','status',s.status==='En estadía'?['En estadía']:states.slice(0,2),s.status)+
+    amountField('Precio por noche','rate',s.rate)+amountField('Descuento','discount',s.discount)+amountField('Cargos extra','extra',s.extra)+
+    (stay?'':amountField('Seña abonada','deposit')+select('Medio de pago de la seña','method',methods)+dayField('Fecha de la seña','paidDate'))+
+    '<label class="wide">Pedidos y notas internas<textarea name="notes" maxlength="2000">'+esc(s.notes)+'</textarea></label>',
+    'Guardar reserva'), async data=>{
+      const n=nights(data.from,data.to);
+      const r=Number(data.room), guests=Number(data.adults)+Number(data.children)+Number(data.babies);
+      if (!data.name.trim()) throw Error('Ingresá el nombre del huésped.');
+      if (n<=0) throw Error('La salida debe ser posterior a la entrada.');
+      if (!free(r,data.from,data.to,s.id)) throw Error('La habitación ya está reservada para esas fechas.');
+      if (db.capacities[r] && guests>db.capacities[r]) throw Error('La cantidad de huéspedes supera la capacidad configurada.');
+      const {deposit,method,paidDate,...fields}=data;
+      const next={...fields,id:s.id||uid(),name:data.name.trim(),room:r,rate:cents(data.rate),discount:cents(data.discount),extra:cents(data.extra),payments:s.payments||[],charges:s.charges||[]};
+      if (next.discount>n*next.rate+next.extra) throw Error('El descuento supera el importe del alojamiento.');
+      if (cents(deposit)>0) {
+        if (cents(deposit)>balance(next)) throw Error('La seña supera el saldo.');
+        next.payments=[{amount:cents(deposit),method,date:paidDate}];
+      }
+      if (balance(next)<0) throw Error('El nuevo total queda por debajo de lo ya cobrado.');
+      await save(d=>{d.stays=stay?d.stays.map(item=>item.id===s.id?next:item):[...d.stays,next];});
+      render(); detail(next.id);
+    });
+  const f=$('modal').querySelector('form');
+  const updateOptions=()=>{
+    const {from,to,adults,children,babies}=f.elements;
+    const count=Number(adults.value)+Number(children.value)+Number(babies.value);
+    for(const opt of f.elements.room.options){
+      const r=Number(opt.value);
+      const unavailable=!free(r,from.value,to.value,s.id);
+      const tooSmall=db.capacities[r] && count>db.capacities[r];
+      opt.textContent=roomOptions[r-1][1]+(unavailable?' · reservada':tooSmall?' · capacidad insuficiente':'');
+    }
+  };
+  f.addEventListener('input',updateOptions);
+  updateOptions();
+}
+function detail(id) {
+  const s=byStay(id);
+  dialog('Habitación '+s.room+' · '+s.name,
+    '<p>'+esc(s.status)+' · '+dateText(s.from)+' al '+dateText(s.to)+' · '+nights(s.from,s.to)+' noches</p>'+
+    metrics([['Total',total(s)],['Abonado',sum(s.payments)],['Pendiente',balance(s)]])+
+    '<p>'+esc(s.adults)+' adultos · '+esc(s.children)+' menores · '+esc(s.babies)+' bebés · '+esc(s.source)+'</p>'+
+    '<p>'+[s.phone,s.email,s.document && 'Documento '+s.document,s.arrival && 'Llegada '+s.arrival].filter(Boolean).map(esc).join(' · ')+'</p>'+
+    (s.notes?'<p><strong>Notas de atención</strong><br>'+esc(s.notes).replace(/\n/g,'<br>')+'</p>':'')+
+    '<section class="panel"><h3>Pagos</h3>'+table(['Fecha','Medio','Importe'],s.payments.map(p=>[dateText(p.date),esc(p.method),money(p.amount)]),'Sin pagos registrados.')+'</section>'+
+    '<section class="panel"><h3>Consumos</h3>'+table(['Fecha','Detalle','Importe'],s.charges.map(c=>[dateText(c.date),esc(c.description),money(c.amount)]),'Sin consumos registrados.')+'</section>'+
+    (active(s)?'<div class="actions">'+btn('Editar reserva','edit',id)+btn('Registrar pago','pay',id,true)+(s.status==='En estadía'?btn('Agregar consumo','charge',id)+btn('Finalizar estadía','finish',id):btn('Marcar ingreso','checkin',id)+btn('Cancelar reserva','cancel',id))+'</div><p role="alert"></p>':''));
+}
+function transaction(action,id) {
+  const charge=action==='charge', pay=action==='pay', expense=action==='expense';
+  const title=charge?'Cargar consumo a habitación':pay?'Registrar pago':expense?'Registrar gasto':'Venta al público';
+  const guests=db.stays.filter(s=>s.status==='En estadía');
+  if (charge && !guests.length) {dialog(title,'<p>Marcá el ingreso de un huésped para cargar consumos a su habitación.</p>');return;}
+  dialog(title,form(
+    (charge?select('Habitación y huésped','id',guests.map(s=>[s.id,s.room+' · '+s.name]),id):'')+
+    (!pay?input('Detalle','description','','required maxlength="180"'):'')+
+    amountField('Importe','amount')+dayField('Fecha','date',expense?cashDate:today())+
+    (!charge?select('Medio de pago','method',methods):''),
+    'Guardar'), async data=>{
+      const amount=cents(data.amount);
+      const target=charge?data.id:id;
+      if (amount<=0) throw Error('Ingresá un importe mayor a cero.');
+      if (!pay && !data.description.trim()) throw Error('Ingresá el detalle.');
+      if (pay && amount>balance(byStay(id))) throw Error('El importe supera el saldo pendiente.');
+      const row={date:data.date,amount,description:data.description?.trim(),method:data.method};
+      await save(d=>{
+        if (pay || charge) d.stays.find(s=>s.id===target)[pay?'payments':'charges'].push(row);
+        else if (expense) d.moves.push({...row,amount:-amount});
+        else d.sales.push(row);
+      });
+      render();
+      if (pay || (charge && id)) detail(target); else $('modal').close();
+    });
+}
+async function changeState(id,action) {
+  const s=byStay(id);
+  if (action==='finish' && balance(s)!==0) throw Error('Registrá el saldo pendiente antes de finalizar.');
+  if (action==='cancel' && s.payments.length) throw Error('La reserva tiene pagos registrados. Revisá el cobro antes de cancelarla.');
+  if (action==='checkin' && db.stays.some(other=>other.id!==id && other.room===s.room && other.status==='En estadía')) throw Error('Primero finalizá la estadía actual de la habitación.');
+  const status={finish:'Finalizada',cancel:'Cancelada',checkin:'En estadía'}[action];
+  if (!confirm('¿Cambiar la estadía a '+status.toLowerCase()+'?')) return;
+  await save(d=>{d.stays.find(item=>item.id===id).status=status;});
+  render(); detail(id);
+}
+function closeCash() {
+  const current=db.closures.find(c=>c.date===cashDate);
+  const cash=net(ledger(cashDate),'Efectivo');
+  dialog('Cierre del '+dateText(cashDate),'<p>Efectivo neto registrado '+money(cash)+'</p>'+form(amountField('Fondo inicial','opening',current?.opening)+amountField('Efectivo contado','count',current?.count),'Guardar cierre'), async data=>{
+    const opening=cents(data.opening), count=cents(data.count);
+    await save(d=>{d.closures=[...d.closures.filter(c=>c.date!==cashDate),{date:cashDate,opening,count,expected:opening+cash}];});
+    render(); $('modal').close();
+  });
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-action]');
+  if (!button) return;
+  const {action,value}=button.dataset;
+  $('notice').textContent='';
+  try {
+    switch(action){
+      case 'page': page=value; query='';render();break;
+      case 'new': reservation(Number(value));break;
+      case 'detail': detail(value);break;
+      case 'edit': reservation(undefined,byStay(value));break;
+      case 'dismiss': $('modal').close();break;
+      case 'pay': case 'charge': case 'sale': case 'expense': transaction(action,value);break;
+      case 'finish': case 'cancel': case 'checkin': await changeState(value,action);break;
+      case 'close': closeCash();break;
+      case 'import-local': await importBackup();break;
+      case 'backup': {
+        const url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));
+        const a=document.createElement('a');a.href=url;a.download='posta-respaldo-'+today()+'.json';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);break;
+      }
+    }
+  } catch(error) { ($('modal').open && $('modal').querySelector('[role=alert]') || $('notice')).textContent=error.message; }
+});
+document.addEventListener('change',event=>{
+  const {id,value}=event.target;
+  if (id==='focusDate') {focusDate=value||today();render();}
+  if (id==='cashDate') {cashDate=value||today();render();}
+});
+document.addEventListener('input',event=>{
+  if (event.target.id==='search'){
+    query=event.target.value;
+    const history=page==='Historial';
+    const stays=db.stays.filter(s=>active(s)!==history).sort((a,b)=>history?b.to.localeCompare(a.to):a.from.localeCompare(b.from));
+    $('stayList').innerHTML=stayRows(stays,query);
+  }
+});
+document.addEventListener('submit',async event=>{
+  if(event.target.id!=='capacities') return;
+  event.preventDefault();
+  try {
+    const entries=new FormData(event.target);
+    await save(d=>{d.capacities=Object.fromEntries(rooms.filter(r=>entries.get('r'+r)).map(r=>[r,Number(entries.get('r'+r))]));});
+    $('notice').textContent='Capacidades guardadas.';
+  } catch(error){$('notice').textContent=error.message;}
+});
+document.addEventListener('change',async event=>{
+  if (event.target.id!=='backup-file' || !event.target.files[0]) return;
+  try { await importBackup(event.target.files[0]); }
+  catch(error) { $('notice').textContent=error.message; }
+});
+async function init() {
+  try {
+    const result=await reception();
+    db=result.data;dataVersion=result.version;render();
+  } catch(error) {
+    blocked=true;$('notice').textContent=error.message;
+  }
+}
+init();
+</script></body></html>

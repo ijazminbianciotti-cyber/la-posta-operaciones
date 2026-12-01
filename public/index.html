@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>La Posta del Jesuita · Operaciones</title>
-<link rel="stylesheet" href="/theme.css">
-<script type="module" src="/app.js"></script>
+<link rel="stylesheet" href="/theme.css?v=2">
+<script type="module" src="/app.js?v=2"></script>
 </head>
 <body>
-<header><span>LA POSTA DEL JESUITA</span><button id="logout" hidden>Cerrar sesión</button></header>
+<header><a class="brand" href="/">La Posta del Jesuita</a><button id="logout" hidden>Cerrar sesión</button></header>
 <main>
 <section id="login" hidden>
-<h1>Entrá a tu turno</h1>
+<img class="login-photo" src="/fotos/Fachada.webp" alt="Fachada de La Posta del Jesuita"><h1>Entrá a tu turno</h1>
 <form id="sign-in">
 <label>Correo<input name="email" type="email" autocomplete="username" required></label>
 <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
@@ -19,8 +19,11 @@
 </section>
 <section id="workspace" hidden>
 <nav id="nav"></nav>
-<h1 id="heading">Mis tareas</h1>
-<p id="summary"></p>
+<div id="page-intro" class="page-intro">
+  <h1 id="heading">Mis tareas</h1>
+  <p id="summary" hidden></p>
+</div>
+<div id="task-progress" class="task-progress" hidden></div>
 <div id="actions"></div>
 <div id="list"></div>
 </section>

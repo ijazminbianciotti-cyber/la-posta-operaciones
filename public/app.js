@@ -65,14 +65,16 @@ function render() {
   }
   const list=$('list'), actions=$('actions');
   $('heading').textContent=tabs.find(([value])=>value===page)[1];
-  $('summary').textContent='';
+  $('page-intro').classList.toggle('with-photo',page==='mine');
+  $('summary').hidden=page!=='mine';
+  $('task-progress').hidden=true;
   list.replaceChildren();actions.replaceChildren();
   if (page==='rooms') {
     for (let number=1;number<=20;number++) {
       const current=rooms.find(r=>r.number===number);
       const card=document.createElement('article');
       card.className='card';
-      card.innerHTML=`<h2>Habitación ${number}</h2><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
+      card.innerHTML=`<img src="${photoFor(String(number))}" alt="${current?.photo?'Foto de la habitación':'Habitación de referencia'}" loading="lazy" decoding="async"><h2>Habitación ${number}</h2><p>${current?.beds.length?'Camas: '+esc(current.beds.join(', ')):'Camas sin configurar'}</p>`;
       card.append(action('Configurar habitación',()=>{
         modal('Habitación '+number,'<form><label>Camas separadas por comas<input name="beds" placeholder="A, B, C" value="'+esc(current?.beds.join(', '))+'"></label>'+photoField()+'<button class="primary">Guardar habitación</button></form>');
         bindForm(async data=>{
@@ -104,7 +106,12 @@ function render() {
   let items=tasks.filter(t=>page==='mine'?(t.assignee===user.id || t.creator===user.id && !t.assignee) && (t.status!=='Hecho'||t.date===today):page==='history'?t.status==='Hecho':true);
   if (page==='mine') {
     const done=items.filter(t=>t.status==='Hecho').length;
-    $('summary').textContent=`${user.name} · ${items.length-done} por completar · ${done} listas hoy`;
+    $('summary').textContent=`Hola, ${user.name}`;
+    const pending=items.filter(t=>t.status==='Pendiente'||t.status==='En curso').length;
+    const review=items.filter(t=>t.status==='Para revisar').length;
+    const progress=$('task-progress');
+    progress.hidden=false;
+    progress.innerHTML=`<div><strong>${pending}</strong><span>Por completar</span></div><div><strong>${review}</strong><span>Para revisar</span></div><div><strong>${done}</strong><span>Listas hoy</span></div>`;
   } else {
     const controls=document.createElement('form');
     controls.innerHTML=`<label>Habitación, sector o responsable<input name="query" type="search" value="${esc(filter.query)}"></label><label>Fecha<input name="date" type="date" value="${esc(filter.date)}"></label><label>Área<select name="kind"><option value="">Todas</option><option value="limpieza">Limpieza</option><option value="reparacion">Mantenimiento</option></select></label><button>Filtrar</button>`;
@@ -114,7 +121,17 @@ function render() {
     items=items.filter(t=>(!filter.query||[t.room,roomName(t.room),t.assigneeName,t.details].join(' ').toLowerCase().includes(filter.query.toLowerCase()))&&(!filter.date||t.date===filter.date)&&(!filter.kind||t.kind===filter.kind));
   }
   items.sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(b.date===today)-Number(a.date===today)||states.indexOf(a.status)-states.indexOf(b.status));
-  if (!items.length) {list.textContent='No hay tareas para mostrar.';return;}
+  if (!items.length) {
+    const empty=document.createElement('section');
+    empty.className='empty-state';
+    const mine=page==='mine';
+    const lead=mine?'Todavía no tenés tareas asignadas':page==='history'?'Todavía no hay tareas finalizadas':'No se encontraron tareas';
+    const detail=mine?(canManage()?'En el tablero podés ver lo que tiene asignado el equipo.':'Las tareas que te asigne recepción aparecerán acá.'):'Probá ajustar los filtros o volvé al tablero.';
+    empty.innerHTML=`<h2>${lead}</h2><p>${detail}</p>`;
+    if (mine&&canManage()) empty.append(action('Ver tablero del equipo',()=>{page='board';filter={};render();}));
+    list.append(empty);
+    return;
+  }
   if (page==='board') {
     for (const status of states) {
       const group=document.createElement('section');
@@ -128,8 +145,8 @@ function cardFor(t) {
   const card=document.createElement('article');
   card.className='card';
   const [done,total]=t.progress;
-  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy"><p class="tag ${t.urgent?'urgent':''}">${t.urgent?'Urgente · ':''}${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
-  card.append(action('Abrir tarea',()=>showTask(t),true));
+  card.innerHTML=`<img src="${photoFor(t.room)}" alt="Foto de referencia del sector" loading="lazy" decoding="async"><p class="tag ${t.urgent?'urgent':''}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2><p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),true));
   return card;
 }
 function modal(title, content) {

@@ -57,3 +57,65 @@ dialog::backdrop { background: #112c23b3; }
 #notice:not(:empty) { padding: 10px 14px; background: #e1eedf; border-radius: 10px; }
 #error { color: #922f1e; margin-top: 12px; }
 [hidden] { display: none !important; }
+
+.brand {
+  color: inherit;
+  font: 600 1.2rem Georgia, serif;
+  letter-spacing: .02em;
+  text-decoration: none;
+}
+.page-intro { margin-bottom: 18px; }
+.page-intro h1 { margin: 0; line-height: 1.1; }
+.page-intro p { margin: 12px 0 0; }
+.page-intro.with-photo {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  min-height: clamp(170px, 24vw, 260px);
+  padding: clamp(20px, 4vw, 38px);
+  border-radius: 18px;
+  color: #fff;
+  background:
+    linear-gradient(90deg, #132e22ef, #132e2255),
+    #215b42 url('/fotos/Fachada.webp') center 47% / cover no-repeat;
+}
+.task-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.task-progress div {
+  padding: 12px;
+  border: 1px solid #cbd6c7;
+  border-radius: 12px;
+  background: #fffef7;
+}
+.task-progress strong, .task-progress span { display: block; }
+.task-progress strong { font-size: 1.45rem; line-height: 1.2; }
+.task-progress span { font-size: .82rem; margin-top: 4px; }
+.empty-state {
+  grid-column: 1 / -1;
+  padding: 22px;
+  border: 1px solid #cbd6c7;
+  border-radius: 14px;
+  background: #fffef7;
+}
+.empty-state p { color: #466050; }
+.login-photo {
+  display: block;
+  width: 100%;
+  height: 165px;
+  border-radius: 14px;
+  object-fit: cover;
+  object-position: center 45%;
+  margin-bottom: 20px;
+}
+.card img { height: 126px; margin-bottom: 6px; }
+@media (max-width: 520px) {
+  main { padding-inline: 14px; }
+  nav > button, nav > .button { font-size: .88rem; padding-inline: 10px; }
+  #actions > button { flex: 1 1 145px; }
+  .task-progress div { padding: 9px; }
+  #login { margin: 20px auto; }
+}

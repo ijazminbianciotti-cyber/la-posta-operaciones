@@ -1,16 +1,60 @@
 <!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title>
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Recepción · La Posta del Jesuita</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5ee;color:#182b23;font:16px system-ui,sans-serif}header{background:#173e32;color:#fff;padding:28px max(18px,calc((100% - 1120px)/2));}header p{margin:0;color:#d5e7d7}h1{margin:4px 0 18px;font:clamp(2rem,5vw,3.25rem) Georgia,serif}nav,.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1156px;margin:auto;padding:24px 18px 50px}button,input,select,textarea{font:inherit;border:1px solid #a5b9ae;border-radius:8px;padding:9px 12px}button{cursor:pointer;background:white;color:#173e32}button:hover{background:#e5efe6}button.primary,nav button[aria-current=true]{background:#236048;color:white;border-color:#236048}label{display:grid;gap:5px;align-content:start}input,select,textarea{min-width:0;width:100%;background:white;color:#182b23}.bar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.grid,.fields,.metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(195px,1fr))}.card,.panel,.metrics div{background:white;border:1px solid #d9e3d8;border-radius:12px;padding:15px}.card{display:grid;gap:8px;text-align:left}.occupied{border-left:5px solid #2d7653}.reserved{border-left:5px solid #ba842d}.panel{margin:12px 0}.muted,small{color:#4a6256}h2,h3{margin:0 0 12px}.bar h2{margin:0}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d9e3d8}dialog{color:inherit;border:1px solid #a5b9ae;border-radius:14px;max-width:min(820px,calc(100% - 22px));width:100%;max-height:90vh;padding:18px}dialog::backdrop{background:#11261caf}form .actions{margin-top:15px}.wide{grid-column:1/-1}#notice{min-height:24px;color:#8b2d23}p{overflow-wrap:anywhere}textarea{resize:vertical}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #48886a;outline-offset:2px}@media(max-width:500px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.fields{grid-template-columns:1fr}}
+
+header { background: #173e32; padding-block: 18px; }
+.reception-hero {
+  padding: clamp(18px, 4vw, 42px);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-radius: 16px;
+  background: linear-gradient(90deg,#102a21f5,#102a2170),
+    #173e32 url('/fotos/Fachada.webp') center 45% / cover;
+}
+.reception-hero h1 { margin-bottom: 0; }
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #d8e4d9;
+  border-radius: 8px;
+  color: #fff;
+  text-decoration: none;
+}
+.calendar-controls { padding: 12px; background: #e7eee2; border-radius: 12px; }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.calendar-legend span { padding: 4px 10px; border-radius: 8px; font-size: .85rem; }
+.calendar-legend .available { background: #fff; }
+.calendar-legend .reserved { background: #fff0d7; color: #694319; }
+.calendar-legend .occupied { background: #d4ead9; color: #224b36; }
+
+.calendar-scroll { overflow: auto; max-height: 68vh; }
+.calendar { min-width: 850px; table-layout: fixed; }
+.calendar thead th { position: sticky; top: 0; z-index: 2; background: #e4eddf; }
+.calendar th:first-child { width: 100px; position: sticky; left: 0; background: #e4eddf; }
+.calendar tbody th { z-index: 1; }
+.calendar thead th:first-child { z-index: 3; }
+.calendar td { padding: 4px; vertical-align: middle; }
+.calendar-slot { text-align: left; width: 100%; min-height: 48px; padding: 7px; font-size: .84rem; overflow-wrap: anywhere; }
+.calendar-slot small { display: block; }
+.calendar-slot.available { background: #f7f9f1; color: #385948; }
+.calendar-slot.reserved { background: #fff0d7; color: #694319; }
+.calendar-slot.occupied { background: #d4ead9; color: #224b36; }
 </style></head>
-<body><header><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1><a href="/" style="color:inherit">Volver a Mis tareas</a><nav aria-label="Secciones" id="nav"></nav></header><main><div id="notice" role="status"></div><div id="view"></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
+<body><header><div class="reception-hero"><div><p>La Posta del Jesuita</p><h1>Recepción del hotel</h1></div><a class="back-link" href="/">Volver a Mis tareas</a></div><nav aria-label="Secciones" id="nav"></nav></header><main><div id="notice" role="status"></div><div id="view" aria-busy="true"><p>Cargando recepción…</p></div></main><dialog id="modal" aria-labelledby="modal-title"></dialog>
 <script>
 'use strict';
 const key = 'posta-recepcion-v1';
 const rooms = Array.from({length:20}, (_, i) => i + 1);
 const methods = ['Efectivo','Transferencia','Tarjeta'];
 const states = ['Pendiente','Confirmada','En estadía','Finalizada','Cancelada'];
-const sections = ['Habitaciones','Reservas','Restaurante','Caja','Historial','Configuración'];
+const sections = ['Calendario','Habitaciones','Reservas','Restaurante','Caja','Historial','Configuración'];
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = cents => (cents / 100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
@@ -30,7 +74,7 @@ function free(room,from,to,except) {
 }
 const empty = () => ({version:1,stays:[],sales:[],moves:[],closures:[],capacities:{}});
 let db = empty(), blocked = false;
-let page = 'Habitaciones', focusDate = today(), cashDate = today(), query = '';
+let page = 'Calendario', focusDate = today(), cashDate = today(), query = '';
 let dataVersion = 0;
 let saving = false;
 async function reception(method='GET',body) {
@@ -71,9 +115,33 @@ const table = (heads,rows,emptyText) => rows.length ? '<div class="table"><table
 function metrics(items) {return '<div class="metrics">'+items.map(([label,v])=>'<div><small>'+esc(label)+'</small><br><strong>'+money(v)+'</strong></div>').join('')+'</div>';}
 function render() {
   $('nav').innerHTML=sections.map(s=>'<button type="button" data-action="page" data-value="'+s+'" aria-current="'+(s===page)+'">'+s+'</button>').join('');
-  const views={Habitaciones:roomView,Reservas:()=>listView(false),Restaurante:restaurantView,Caja:cashView,Historial:()=>listView(true),Configuración:settingsView};
+  const views={Calendario:calendarView,Habitaciones:roomView,Reservas:()=>listView(false),Restaurante:restaurantView,Caja:cashView,Historial:()=>listView(true),Configuración:settingsView};
   $('view').innerHTML=views[page]();
-  if (blocked) $('notice').textContent='No se pudo leer el registro local.';
+
+}
+function shiftDate(date, days) {
+  const next = new Date(date+'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate()+days);
+  return next.toISOString().slice(0,10);
+}
+function calendarView() {
+  const days=Array.from({length:7},(_,i)=>shiftDate(focusDate,i));
+  const weekday=new Intl.DateTimeFormat('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'});
+  const bookings=new Map(rooms.map(room=>[room,db.stays.filter(s=>s.room===room&&active(s)&&s.from<=days[6]&&s.to>days[0])]));
+  const columns=days.map(date=>'<th scope="col">'+esc(weekday.format(new Date(date+'T00:00:00Z')))+'</th>').join('');
+  const rows=rooms.map(room=>'<tr><th scope="row">Hab. '+room+'</th>'+days.map(date=>{
+    const stay=bookings.get(room).find(s=>s.from<=date&&date<s.to);
+    const control=stay
+      ? '<button type="button" class="calendar-slot '+(stay.status==='En estadía'?'occupied':'reserved')+'" data-action="detail" data-value="'+esc(stay.id)+'"><strong>'+esc(stay.name)+'</strong><small>'+esc(stay.status)+'</small></button>'
+      : '<button type="button" class="calendar-slot available" data-action="calendar-new" data-value="'+room+'|'+date+'" aria-label="Reservar habitación '+room+' el '+dateText(date)+'">Libre</button>';
+    return '<td>'+control+'</td>';
+  }).join('')+'</tr>').join('');
+  return '<div class="bar"><h2>Calendario de reservas</h2>'+btn('Nueva reserva','new','',true)+'</div>'
+    +'<div class="bar calendar-controls"><div class="actions">'+btn('← Semana anterior','calendar-shift','-7')+btn('Hoy','calendar-today')+btn('Semana siguiente →','calendar-shift','7')+'</div>'
+    +'<label>Desde<input id="focusDate" type="date" value="'+esc(focusDate)+'"></label></div>'
+    +'<p>Tocá una reserva para verla o un día libre para cargar una nueva. En el celular, deslizá la tabla para ver los demás días.</p>'
+    +'<div class="calendar-legend"><span class="available">Libre</span><span class="reserved">Pendiente o confirmada</span><span class="occupied">En estadía</span></div>'
+    +'<div class="table calendar-scroll" tabindex="0" aria-label="Ocupación de las 20 habitaciones"><table class="calendar"><thead><tr><th scope="col">Habitación</th>'+columns+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 function roomView() {
   const cards=rooms.map(room=>{
@@ -124,9 +192,9 @@ function dialog(title,content,handler) {
   });
 }
 function form(fields,label) {return '<form><div class="fields">'+fields+'</div><p role="alert"></p><div class="actions"><button class="primary">'+esc(label)+'</button></div></form>';}
-function reservation(room,stay) {
+function reservation(room,stay,arrivalDate=focusDate) {
   const s=stay || {};
-  const from=s.from || focusDate;
+  const from=s.from || arrivalDate;
   const to=s.to || new Date(Date.parse(from)+86400000).toISOString().slice(0,10);
   const roomOptions=rooms.map(r=>[r,'Habitación '+r+(db.capacities[r]?' · hasta '+db.capacities[r]+' huéspedes':'')]);
   dialog(stay?'Editar reserva':'Nueva reserva',form(
@@ -242,6 +310,13 @@ document.addEventListener('click',async event=>{
     switch(action){
       case 'page': page=value; query='';render();break;
       case 'new': reservation(Number(value));break;
+      case 'calendar-new': {
+        const [room,date]=value.split('|');
+        reservation(Number(room),undefined,date);
+        break;
+      }
+      case 'calendar-shift': focusDate=shiftDate(focusDate,Number(value));render();break;
+      case 'calendar-today': focusDate=today();render();break;
       case 'detail': detail(value);break;
       case 'edit': reservation(undefined,byStay(value));break;
       case 'dismiss': $('modal').close();break;
@@ -289,8 +364,10 @@ async function init() {
     const result=await reception();
     db=result.data;dataVersion=result.version;render();
   } catch(error) {
-    blocked=true;$('notice').textContent=error.message;
-  }
+    blocked=true;
+    $('view').textContent='Recepción no pudo cargar los datos. Volvé a Mis tareas e intentá abrirla otra vez.';
+    $('notice').textContent=error.message;
+  } finally { $('view').setAttribute('aria-busy','false'); }
 }
 init();
 </script></body></html>

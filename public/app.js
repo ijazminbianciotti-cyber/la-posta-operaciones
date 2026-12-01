@@ -12,7 +12,7 @@ let taskFilter='all';
 let staffProfiles=[], kitchenOrders=[], knownOrders=null;
 let pendingKitchen=0;
 const hasKitchen=()=>canManage()||user?.role==='cocina';
-const sectionIcons={mine:'📌',kitchen:'🍔',cleaning:'🧹',maintenance:'🛠️',history:'🕘',rooms:'🚪',profiles:'⚙️',users:'👥'};
+const sectionIcons={mine:'📌',kitchen:'🍔',cleaning:'🧹',maintenance:'🛠️',history:'🕘',rooms:'🚪',profiles:'⚙️',users:'👥',guide:'📖'};
 const areaPages={limpieza:'cleaning',mantenimiento:'maintenance'};
 const kitchenStates=['Nuevo','En preparación','Listo'];
 async function refreshKitchen() {
@@ -88,8 +88,8 @@ function viewState() {
   if (page==='kitchen') return JSON.stringify(kitchenOrders);
   if (page==='profiles') return JSON.stringify(staffProfiles);
   if (page==='users') return JSON.stringify([workers,invitations]);
-  if (page==='rooms') return '';
-  return JSON.stringify([today,tasks.map(t=>[t.id,t.version,t.assigneeName,t.progress])]);
+  if (page==='rooms'||page==='guide') return '';
+  return JSON.stringify([today,tasks.map(t=>[t.id,t.version,t.assigneeName,t.progress,t.overdue])]);
 }
 function canRedraw() {
   return !document.hidden&&!$('modal').open&&!$('workspace').matches(':active')
@@ -108,7 +108,7 @@ async function refresh(background=false) {
 }
 async function loadUpdates(background) {
   if (background&&canManage()&&page==='profiles') staffProfiles=await api('staff-profiles');
-  if (background&&page==='users'&&user.role==='admin') [workers,invitations]=await Promise.all([api('users'),api('invites')]);
+  if (background&&page==='users'&&canManage()) [workers,invitations]=await Promise.all([api('users'),api('invites')]);
   if (user.role==='cocina') {
     await refreshKitchen();
   } else {
@@ -127,7 +127,7 @@ async function enter(account) {
   await Promise.all([
     api('rooms').then(value=>{rooms=value;}),
     ...(canManage()?[api('users').then(value=>{workers=value;}),api('staff-profiles').then(value=>{staffProfiles=value;})]:[]),
-    ...(user.role==='admin'?[api('invites').then(value=>{invitations=value;})]:[])
+    ...(canManage()?[api('invites').then(value=>{invitations=value;})]:[])
   ]);
   $('login').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;bell.hidden=user.role==='cocina';$('invite').hidden=true;
   await refresh();
@@ -155,7 +155,13 @@ function personOptions(kind, selected='') {
 function render() {
   renderedState=viewState();
   const nav=$('nav');
-  const tabs=[...(user.role==='cocina'?[]:[['mine','Mis tareas']]),...(hasKitchen()?[['kitchen','Cocina']]:[]),...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),...(canManage()?[['history','Historial de tareas'],['rooms','Habitaciones'],['profiles','Configuración']]:[]),...(user.role==='admin'?[['users','Equipo y accesos']]:[])];
+  const tabs=[
+    ...(user.role==='cocina'?[]:[['mine','Mis tareas']]),
+    ...Object.entries(areaPages).filter(([role])=>canManage()||role===user.role).map(([role,view])=>[view,roles[role]]),
+    ...(hasKitchen()?[['kitchen','Cocina']]:[]),
+    ...(canManage()?[['rooms','Habitaciones'],['history','Historial de tareas'],['users','Equipo y accesos'],['profiles','Configuración']]:[]),
+    ['guide','Guía de uso']
+  ];
   nav.replaceChildren(...tabs.map(([value,label])=>{
     const b=action(value==='kitchen'?kitchenTabLabel():sectionIcons[value]+' '+label,()=>{
       setMenu(false);
@@ -172,15 +178,26 @@ function render() {
   }));
   if (canManage()) {
     const link=document.createElement('a');
-    link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='📋 Recepción y caja';nav.append(link);
+    link.className='button';link.dataset.section='reception';link.href='/recepcion';link.textContent='📋 Recepción y caja';nav.querySelector('[data-section="mine"]').after(link);
   }
   const list=$('list'), actions=$('actions');
   $('heading').textContent=sectionIcons[page]+' '+tabs.find(([value])=>value===page)[1];
-  $('page-intro').classList.toggle('with-photo',page==='mine');
+  $('page-intro').classList.remove('with-photo');
+  const images={mine:'Fachada',cleaning:'habitacion',maintenance:'Patio-y-jardin',kitchen:'Restaurante'};
+  const image=$('section-photo');
+  image.hidden=!images[page];
+  if (images[page]) {
+    const src='/fotos/'+images[page]+'.webp';
+    if (image.getAttribute('src')!==src) image.src=src;
+  }
   $('summary').hidden=page!=='mine';
   $('task-progress').hidden=true;
   list.dataset.view=page;
   list.replaceChildren();actions.replaceChildren();
+  if (page==='guide') {
+    renderGuide(list);
+    return;
+  }
   if (page==='kitchen') {
     renderKitchen(actions,list);
     return;
@@ -242,7 +259,8 @@ function render() {
   if (page==='users') {
     $('summary').hidden=false;
     $('summary').textContent='Cargá los correos del personal para que entren desde sus celulares.';
-    actions.append(action('Invitar por correo',()=>inviteForm(),true),action('Crear cuenta con contraseña',accountForm));
+    actions.append(action('Invitar por correo',()=>inviteForm(),true));
+    if (user.role==='admin') actions.append(action('Crear cuenta con contraseña',accountForm));
     for (const invitation of invitations) {
       const card=document.createElement('article');
       card.className='card account-card';
@@ -258,7 +276,7 @@ function render() {
       const card=document.createElement('article');
       card.className='card account-card';
       card.innerHTML=`<h2>${esc(w.name)}</h2><p>${esc(roles[w.role])} · ${w.active?'Activa':'Inactiva'}</p><p>${esc(w.email)}</p>`;
-      if (w.id!==user.id) card.append(action(w.active?'Desactivar':'Reactivar',async ()=>{
+      if (user.role==='admin'&&w.id!==user.id) card.append(action(w.active?'Desactivar':'Reactivar',async ()=>{
         if (!confirm('¿Cambiar el acceso de '+w.name+'?')) return;
         try {await api('users/'+w.id,'PATCH',{active:!w.active});workers=await api('users');render();}
         catch(error){notify(error.message);}
@@ -317,6 +335,18 @@ function render() {
     return;
   }
   list.append(...items.map(task=>cardFor(task)));
+}
+function renderGuide(list) {
+  list.innerHTML=`<section class="card guide-card"><h2>Dar acceso al equipo</h2><ol>
+    <li>Entrá en <strong>Equipo y accesos → Invitar por correo</strong>. Escribí el nombre y el correo de la persona y elegí su rol.</li>
+    <li>Tocá <strong>Generar invitación</strong>. Usá <strong>Abrir correo</strong> para enviar el enlace desde tu correo, o copiá el enlace y compartilo con la persona. Vale 48 horas y se usa una sola vez.</li>
+    <li>Desde el celular, la persona abre el enlace, escribe el correo de la invitación y elige su contraseña. Al tocar <strong>Activar y entrar</strong>, queda conectada y se abre su área.</li>
+  </ol></section>
+  <section class="card guide-card"><h2>Asignar y dar seguimiento</h2><ol>
+    <li>Recepción o Administración abre <strong>Limpieza</strong> o <strong>Mantenimiento</strong>, indica qué hay que hacer y elige un responsable con cuenta.</li>
+    <li>El trabajador ve la tarea asignada en su sección y en <strong>Mis tareas</strong>. Puede iniciarla, marcar la limpieza lista o registrar qué reparó.</li>
+    <li>Recepción o Administración revisa los arreglos y los cierra o devuelve. En <strong>Mantenimiento</strong>, si se pasa la fecha y hora límite antes del cierre, la tarea queda en rojo como <strong>Vencida · Incompleta</strong>.</li>
+  </ol></section>`;
 }
 function renderKitchen(actions,list) {
   $('summary').hidden=false;
@@ -383,7 +413,11 @@ function renderArea(actions,list,cleaning) {
   if (cleaning&&canManage()) actions.append(action('Nueva limpieza',()=>taskForm('limpieza'),true));
   actions.append(action('Reportar problema',()=>taskForm('reparacion'),!cleaning));
   const items=tasks.filter(t=>t.kind===(cleaning?'limpieza':'reparacion'))
-    .sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(b.events[0]?.at||'').localeCompare(a.events[0]?.at||''));
+    .sort((a,b)=>Number(b.overdue)-Number(a.overdue)||Number(b.urgent)-Number(a.urgent)||(b.events[0]?.at||'').localeCompare(a.events[0]?.at||''));
+  if (!cleaning) {
+    const overdue=items.filter(t=>t.overdue).length;
+    if (overdue) $('summary').textContent+=' · '+overdue+(overdue===1?' tarea vencida':' tareas vencidas');
+  }
   for (const status of states) {
     const group=document.createElement('section');
     group.className='group kitchen-column';
@@ -414,11 +448,17 @@ function renderArea(actions,list,cleaning) {
     list.append(group);
   }
 }
+function deadlineDisplay(task) {
+  if (task.kind!=='reparacion'||!task.deadline) return '';
+  return `<p class="task-deadline">${task.overdue?'<strong>Vencida · Incompleta</strong><br>':''}Límite: ${esc(formatTime(task.deadline+'-03:00'))}</p>`;
+}
+const deadlineField=(value='')=>`<label>Fecha y hora límite (hora de Córdoba)<input type="datetime-local" name="deadline" value="${esc(value)}"></label>`;
 function cardFor(t,area=false) {
   const card=document.createElement('article');
   card.className='card task-card';
+  card.classList.toggle('task-overdue',Boolean(t.overdue));
   const [done,total]=t.progress;
-  card.innerHTML=`<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
+  card.innerHTML=`${deadlineDisplay(t)}<p class="tag" data-state="${esc(t.status)}" data-urgent="${t.urgent}">${t.urgent?'Urgente · ':''}${t.kind==='limpieza'?'Limpieza':'Mantenimiento'} · ${esc(t.status)}</p><h2>${esc(title(t))}</h2>${area&&t.details?'<p class="task-instructions">'+esc(t.details)+'</p>':''}${area&&t.events[0]?.at?'<small>Cargada '+esc(formatTime(t.events[0].at))+'</small>':''}<p>${esc(t.assigneeName||'Sin asignar')} · ${esc(t.date)} ${esc(t.shift)}</p>${total?`<progress value="${done}" max="${total}" aria-label="Camas listas"></progress><p>${done} de ${total} camas listas</p>`:''}`;
   card.append(action(t.status==='Hecho'?'Ver registro':'Abrir tarea',()=>showTask(t),!area));
   return card;
 }
@@ -475,7 +515,7 @@ function taskForm(kind, related) {
   modal(bed?'Asignar limpieza':'Reportar problema',`<form><label>Habitación o sector<select name="room">${choices.map(r=>`<option value="${r}" ${related?.room===r?'selected':''}>${roomName(r)}</option>`).join('')}</select></label>
   ${bed?'<label>Cama (opcional)<input name="bed" list="bed-list" placeholder="Ej. A" maxlength="40"><datalist id="bed-list"></datalist></label><label>Qué hay que limpiar<textarea name="details" maxlength="500" placeholder="Ej. Repasar el baño o limpiar el sector de mesas"></textarea></label><label>Fecha<input type="date" name="date" value="'+today+'" required></label><label>Turno<select name="shift"><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>':'<label>Ubicación exacta y qué pasó<textarea name="details" maxlength="500" required></textarea></label>'+photoField(true)}
   <label class="inline"><input type="checkbox" name="urgent"> Urgente</label>
-  ${canManage()?'<label>Responsable<select name="assignee">'+personOptions(kind)+'</select></label>':''}
+  ${canManage()?'<label>Responsable<select name="assignee">'+personOptions(kind)+'</select></label>'+(!bed?deadlineField():''):''}
   <button class="primary">Guardar tarea</button></form>`);
   if (bed) {
     const roomField=$('form-area').querySelector('[name=room]');
@@ -493,6 +533,7 @@ function showTask(t) {
   const mayAct=canManage()||t.assignee===user.id;
   const open=states.slice(0,2).includes(t.status);
   modal(title(t),`<p>${esc(t.status)} · ${esc(t.assigneeName||'Sin asignar')}</p>
+  ${deadlineDisplay(t)}
   ${t.details?'<p>'+esc(t.details)+'</p>':''}
   ${t.kind==='limpieza'&&t.bed?'<ol><li>Retirá la ropa usada.</li><li>Cambiá sábanas y fundas.</li><li>Revisá faltantes o daños.</li></ol>':''}
   ${!t.before&&!t.after&&doorPhoto?'<img class="photo" src="/api/photos/'+esc(doorPhoto)+'" alt="Puerta de la habitación">':''}
@@ -529,6 +570,10 @@ function showTask(t) {
     },true));
   }
   if (canManage()&&t.status!=='Hecho') {
+    if (t.kind==='reparacion') buttons.append(action('Editar vencimiento',()=>{
+      modal('Vencimiento de la reparación','<form>'+deadlineField(t.deadline)+'<button class="primary">Guardar vencimiento</button></form>');
+      bindForm(data=>patch({action:'deadline',deadline:data.deadline}));
+    }));
     buttons.append(action('Asignar o reasignar',()=>{
       modal('Asignación','<form><label>Responsable<select name="assignee">'+personOptions(t.kind,t.assignee)+'</select></label><button class="primary">Guardar asignación</button></form>');
       bindForm(data=>patch({action:'assign',assignee:data.assignee}));
@@ -543,7 +588,8 @@ function showTask(t) {
   }
 }
 function inviteForm(person) {
-  modal('Invitar al equipo','<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Rol<select name="role"><option value="limpieza">Limpieza</option><option value="mantenimiento">Mantenimiento</option><option value="recepcion">Recepción</option><option value="cocina">Cocina</option><option value="admin">Administración</option></select></label><button class="primary">Generar invitación</button></form>');
+  const allowed=Object.entries(roles).filter(([role])=>user.role==='admin'||['limpieza','mantenimiento','cocina'].includes(role));
+  modal('Invitar al equipo',`<form><label>Nombre<input name="name" required></label><label>Correo de la persona<input name="email" type="email" required></label><label>Área o rol<select name="role">${allowed.map(([role,label])=>`<option value="${role}">${label}</option>`).join('')}</select></label><button class="primary">Generar invitación</button></form>`);
   const form=$('form-area').querySelector('form');
   if (person) {
     form.elements.name.value=person.name;
@@ -568,7 +614,7 @@ function inviteForm(person) {
       }));
       const mail=document.createElement('a');
       mail.className='button';mail.textContent='Abrir correo';
-      mail.href='mailto:'+encodeURIComponent(data.email)+'?subject='+encodeURIComponent('Tu cuenta en La Posta del Jesuita')+'&body='+encodeURIComponent('Activá tu cuenta y elegí tu contraseña: '+link.href);
+      mail.href='mailto:'+encodeURIComponent(data.email)+'?subject='+encodeURIComponent('Tu cuenta en La Posta del Jesuita')+'&body='+encodeURIComponent('Hola, '+data.name+'. Te invitamos a La Posta del Jesuita para el área de '+roles[data.role]+'. Abrí este enlace desde tu celular, usá '+data.email+' y elegí una contraseña. El enlace vence en 48 horas.\n\n'+link.href);
       $('invite-actions').append(mail);
     } catch(error) { $('error').textContent=error.message; }
     finally { button.disabled=false; }
@@ -586,9 +632,10 @@ if (inviteToken) {
     const data=Object.fromEntries(new FormData(event.target));
     const button=event.target.querySelector('button');button.disabled=true;
     try {
-      await api('invites/accept','POST',{...data,token:inviteToken});
+      const account=await api('invites/accept','POST',{...data,token:inviteToken});
       history.replaceState(null,'','/');
-      await enter(await api('login','POST',data));
+      if (account.role==='recepcion') {location.assign('/recepcion');return;}
+      await enter(account);
       event.target.reset();notify('Tu cuenta ya está activa.');
     } catch(error){notify(error.message);}
     finally {button.disabled=false;}

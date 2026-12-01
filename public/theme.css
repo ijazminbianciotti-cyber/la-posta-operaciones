@@ -641,3 +641,21 @@ body.operations-shell button, body.reception-shell button {
   color: #733d17;
   border-color: #c47740;
 }
+
+#page-intro { position: relative; }
+#page-intro:has(.section-photo:not([hidden])) { padding-inline-end: clamp(112px,24vw,216px); }
+.section-photo {
+  position: absolute;
+  inset: 50% 14px auto auto;
+  transform: translateY(-50%);
+  width: clamp(86px,20vw,174px);
+  height: min(76%,105px);
+  border-radius: 10px;
+  object-fit: cover;
+}
+#list[data-view="guide"] { grid-template-columns: repeat(auto-fit,minmax(min(100%,290px),1fr)); }
+.guide-card ol { padding-inline-start: 1.4rem; margin: 8px 0; }
+.guide-card li + li { margin-top: .8rem; }
+.operations-shell .task-card.task-overdue { border-color: #bd5256; border-inline-start-width: 4px; }
+.task-deadline { margin: 0; font-size: .93rem; }
+.task-overdue .task-deadline { color: #8a2029; background: #ffeaeb; border-radius: 6px; padding: 6px 8px; }

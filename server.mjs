@@ -38,6 +38,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const clean = (s, max = 500) => typeof s === 'string' ? s.trim().slice(0,max) : '';
 const hash = (password, salt = randomBytes(16).toString('hex')) => salt + ':' + scryptSync(password,salt,32).toString('hex');
 const manager = u => ['admin','recepcion'].includes(u.role);
+const canInvite=(user,role)=>user.role==='admin'||(user.role==='recepcion'&&['limpieza','mantenimiento','cocina'].includes(role));
 const publicUser = ({id,email,name,role,active}) => ({id,email,name,role,active});
 const userCols = 'id,email,name,role,active';
 const day = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short'}).format(new Date());
@@ -46,7 +47,9 @@ function createUser(data) {
   const name = clean(data.name,100);
   if (!email.includes('@') || !name || !roles.includes(data.role) || typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 128) fail('Ingresá nombre, correo, rol y una contraseña de 12 a 128 caracteres.');
   if (one('SELECT id FROM users WHERE email=?',email)) fail('Ya existe una cuenta con ese correo.',409);
-  exec('INSERT INTO users(id,email,name,role,password) VALUES(?,?,?,?,?)',randomUUID(),email,name,data.role,hash(data.password));
+  const id=randomUUID();
+  exec('INSERT INTO users(id,email,name,role,password) VALUES(?,?,?,?,?)',id,email,name,data.role,hash(data.password));
+  return {id,email,name,role:data.role,active:1};
 }
 if (!one('SELECT id FROM users LIMIT 1')) {
   if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) throw Error('Definí ADMIN_EMAIL y ADMIN_PASSWORD para crear la primera cuenta.');
@@ -64,7 +67,20 @@ async function read(req) {
 }
 const cookie = req => /(?:^|;\s*)posta=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1] || '';
 const sessionCookie = (token, age) => 'posta='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(process.env.COOKIE_SECURE==='1'?'; Secure':'');
+function openSession(account) {
+  const token=randomBytes(32).toString('hex');
+  exec('DELETE FROM sessions WHERE expires<=?',Date.now());
+  exec('INSERT INTO sessions VALUES(?,?,?)',token,account.id,Date.now()+43_200_000);
+  return token;
+}
 const userFor = req => one('SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.token=? AND s.expires>? AND u.active=1',cookie(req),Date.now());
+function repairDeadline(value) {
+  if (value===''||value===undefined) return '';
+  if (typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
+      ||!validDate(value.slice(0,10))||Number(value.slice(11,13))>23||Number(value.slice(14))>59) fail('Ingresá una fecha y hora límite válidas.');
+  return value;
+}
+const isOverdue=(task,now)=>task.kind==='reparacion'&&task.status!=='Hecho'&&Boolean(task.deadline)&&Date.parse(task.deadline+'-03:00')<=now;
 const loadTask = id => { const row=one('SELECT body FROM tasks WHERE id=?',id); return row && JSON.parse(row.body); };
 const canSee = (u,t) => Boolean(t && (manager(u) || t.assignee===u.id || t.creator===u.id || t.mentioned?.includes(u.id)));
 const digest = token => createHash('sha256').update(token).digest('hex');
@@ -126,10 +142,7 @@ const app = createServer(async (req,res) => {
       const candidate=hash(typeof data.password==='string'?data.password.slice(0,129):'',stored.split(':')[0]);
       if (!timingSafeEqual(Buffer.from(stored),Buffer.from(candidate)) || !account?.active) fail('Correo o contraseña incorrectos.',401);
       attempts.delete(ip);
-      const token=randomBytes(32).toString('hex');
-      exec('DELETE FROM sessions WHERE expires<=?',Date.now());
-      exec('INSERT INTO sessions VALUES(?,?,?)',token,account.id,Date.now()+43_200_000);
-      res.setHeader('Set-Cookie',sessionCookie(token,43200));
+      res.setHeader('Set-Cookie',sessionCookie(openSession(account),43200));
       return json(publicUser(account));
     }
     if (path==='/api/logout'&&method==='POST') {
@@ -139,14 +152,16 @@ const app = createServer(async (req,res) => {
     if (path==='/api/invites/accept' && method==='POST') {
       const {token,password,email}=await read(req);
       if (typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)) fail('Invitación inválida.');
-      transaction(()=>{
+      const {account,session}=transaction(()=>{
         const key=digest(token), invite=one('SELECT * FROM invites WHERE token=? AND expires>?',key,Date.now());
         if (!invite) fail('La invitación venció o ya se usó.',404);
         if (clean(email,150).toLowerCase()!==invite.email) fail('Usá el correo al que se envió la invitación.');
-        createUser({...invite,password});
+        const account=createUser({...invite,password});
         exec('DELETE FROM invites WHERE token=?',key);
+        return {account,session:openSession(account)};
       });
-      return json({},201);
+      res.setHeader('Set-Cookie',sessionCookie(session,43200));
+      return json(publicUser(account),201);
     }
     if (path.startsWith('/api/') && !user) fail('Iniciá sesión para continuar.',401);
     if (path==='/api/me'&&method==='GET') return json(publicUser(user));
@@ -200,20 +215,25 @@ const app = createServer(async (req,res) => {
     }
 
     if (path==='/api/invites' && method==='GET') {
-      if (user.role!=='admin') fail('Sin permiso.',403);
-      return json(all('SELECT email,name,role,expires FROM invites WHERE expires>? ORDER BY name',Date.now()));
+      if (!manager(user)) fail('Sin permiso.',403);
+      return json(all('SELECT email,name,role,expires FROM invites WHERE expires>? ORDER BY name',Date.now()).filter(item=>canInvite(user,item.role)));
     }
     if (path==='/api/invites' && method==='DELETE') {
-      if (user.role!=='admin') fail('Sin permiso.',403);
+      if (!manager(user)) fail('Sin permiso.',403);
       const {email}=await read(req);
-      exec('DELETE FROM invites WHERE email=?',clean(email,150).toLowerCase());
+      const address=clean(email,150).toLowerCase();
+      const invite=one('SELECT role FROM invites WHERE email=?',address);
+      if (invite&&!canInvite(user,invite.role)) fail('Sin permiso.',403);
+      exec('DELETE FROM invites WHERE email=?',address);
       return json({});
     }
     if (path==='/api/invites' && method==='POST') {
-      if (user.role!=='admin') fail('Sin permiso.',403);
+      if (!manager(user)) fail('Sin permiso.',403);
       const data=await read(req);
       const email=clean(data.email,150).toLowerCase(), name=clean(data.name,100);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!roles.includes(data.role)) fail('Completá nombre, correo y rol.');
+      const previous=one('SELECT role FROM invites WHERE email=?',email);
+      if (!canInvite(user,data.role)||(previous&&!canInvite(user,previous.role))) fail('Sin permiso.',403);
       if (one('SELECT id FROM users WHERE email=?',email)) fail('Ya existe una cuenta con ese correo.',409);
       const token=randomBytes(32).toString('hex');
       exec('INSERT INTO invites VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,name=excluded.name,role=excluded.role,expires=excluded.expires',digest(token),email,name,data.role,Date.now()+172800000);
@@ -296,8 +316,9 @@ const app = createServer(async (req,res) => {
         progress[1]++;
         bedProgress.set(key,progress);
       }
+      const now=Date.now();
       return json({today:day(),tasks:visible.map(t=>({
-        ...t,assigneeName:names.get(t.assignee)||'',
+        ...t,assigneeName:names.get(t.assignee)||'',overdue:isOverdue(t,now),
         progress:t.kind==='limpieza'&&t.bed?bedProgress.get(bedGroup(t)):[0,0]
       }))});
     }
@@ -321,6 +342,7 @@ const app = createServer(async (req,res) => {
           if (!related || !canSee(user,related)) fail('No se encontró la tarea vinculada.',404);
         }
         const task={id,kind,room,bed,date:date||day(),shift,details,linked,urgent:data.urgent===true,assignee:manager(user)?assignee(data.assignee,kind):'',creator:user.id,status:'Pendiente',version:1,events:[]};
+        if (kind==='reparacion'&&manager(user)) task.deadline=repairDeadline(data.deadline);
         task.before=photo(data.photo,id);
         record(task,user,'Creó la tarea');
         exec('INSERT INTO tasks VALUES(?,?)',id,JSON.stringify(task));
@@ -339,7 +361,10 @@ const app = createServer(async (req,res) => {
         const t=loadTask(id);
         if (!t || !canSee(user,t)) fail('Tarea no encontrada.',404);
         if (t.version!==data.version) fail('La tarea cambió. Volvé a abrirla.',409);
-        if (data.action==='assign'&&manager(user)&&t.status!=='Hecho') {
+        if (data.action==='deadline'&&manager(user)&&t.kind==='reparacion'&&t.status!=='Hecho') {
+          t.deadline=repairDeadline(data.deadline);
+          record(t,user,t.deadline?'Cambió el vencimiento':'Quitó el vencimiento',t.deadline.replace('T',' '));
+        } else if (data.action==='assign'&&manager(user)&&t.status!=='Hecho') {
           const previous=t.assignee;
           t.assignee=assignee(data.assignee,t.kind);
           if (t.assignee!==previous) alert(t.assignee,t,'Te asignaron '+taskName(t));
